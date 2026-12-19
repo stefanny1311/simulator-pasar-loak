@@ -38,6 +38,55 @@ window.Loak.Art = (() => {
     </svg>`,
   };
 
+  const UPGRADE_SVG = {
+    etalase: `<svg viewBox="0 0 64 64" width="48" height="48" aria-hidden="true">
+      <polygon points="8,24 40,14 56,22 24,32" fill="#c8965a" stroke="#3b2c1e" stroke-width="2.6" stroke-linejoin="round"/>
+      <line x1="16" y1="29" x2="44" y2="54" stroke="#7c522d" stroke-width="4" stroke-linecap="round"/>
+      <line x1="46" y1="25" x2="18" y2="54" stroke="#8d6338" stroke-width="4" stroke-linecap="round"/>
+      <line x1="16" y1="29" x2="44" y2="54" stroke="#3b2c1e" stroke-width="1.6"/>
+      <line x1="46" y1="25" x2="18" y2="54" stroke="#3b2c1e" stroke-width="1.6"/>
+    </svg>`,
+    lampu_tenda: `<svg viewBox="0 0 64 64" width="48" height="48" aria-hidden="true">
+      <path d="M24 16 Q32 4 40 16" fill="none" stroke="#3b2c1e" stroke-width="2.4"/>
+      <ellipse cx="32" cy="17" rx="11" ry="4" fill="#c99c4e" stroke="#3b2c1e" stroke-width="2.4"/>
+      <rect x="23" y="21" width="18" height="22" rx="6" fill="#fef08a" stroke="#3b2c1e" stroke-width="2.4"/>
+      <path d="M32 26 Q36 33 32 38 Q28 33 32 26 Z" fill="#ea580c"/>
+      <path d="M20 43 L44 43 L47 54 Q32 58 17 54 Z" fill="#b07f3b" stroke="#3b2c1e" stroke-width="2.6"/>
+    </svg>`,
+    bengkel: `<svg viewBox="0 0 64 64" width="48" height="48" aria-hidden="true">
+      <rect x="14" y="46" width="36" height="8" rx="2" fill="#6b7280" stroke="#3b2c1e" stroke-width="2.4"/>
+      <path d="M24 46 L28 30 L38 30 L42 46 Z" fill="#9ca3af" stroke="#3b2c1e" stroke-width="2.4"/>
+      <circle cx="28" cy="26" r="14" fill="#cbd5e1" stroke="#3b2c1e" stroke-width="2.6"/>
+      <circle cx="28" cy="26" r="5" fill="#7c522d" stroke="#3b2c1e" stroke-width="2.2"/>
+    </svg>`,
+    lidah_emas: `<svg viewBox="0 0 64 64" width="48" height="48" aria-hidden="true">
+      <path d="M10 48 C10 34 18 28 24 28 C20 26 16 20 18 14 C20 8 28 8 30 14 L30 28" fill="#e6b98a" stroke="#3b2c1e" stroke-width="2.4"/>
+      <rect x="34" y="10" width="22" height="14" rx="6" fill="#fbf5e8" stroke="#3b2c1e" stroke-width="2"/>
+      <circle cx="41" cy="17" r="1.6" fill="#3b2c1e"/><circle cx="48" cy="17" r="1.6" fill="#3b2c1e"/>
+      <ellipse cx="44" cy="48" rx="10" ry="4" fill="#eab308" stroke="#3b2c1e" stroke-width="2"/>
+      <ellipse cx="44" cy="42" rx="10" ry="4" fill="#facc15" stroke="#3b2c1e" stroke-width="2"/>
+      <ellipse cx="44" cy="36" rx="10" ry="4" fill="#fde047" stroke="#3b2c1e" stroke-width="2"/>
+    </svg>`,
+    energi: `<svg viewBox="0 0 64 64" width="48" height="48" aria-hidden="true">
+      <path d="M44 26 C54 26 54 42 44 42" fill="none" stroke="#3b2c1e" stroke-width="4" stroke-linecap="round"/>
+      <rect x="16" y="22" width="28" height="28" rx="6" fill="#f5ebd6" stroke="#3b2c1e" stroke-width="2.6"/>
+      <ellipse cx="30" cy="24" rx="14" ry="4" fill="#6f4518" stroke="#3b2c1e" stroke-width="2"/>
+      <path d="M25 14 Q27 9 25 6 M34 15 Q36 10 34 7" fill="none" stroke="#9a8265" stroke-width="2" stroke-linecap="round"/>
+    </svg>`,
+    stok: `<svg viewBox="0 0 64 64" width="48" height="48" aria-hidden="true">
+      <rect x="12" y="18" width="40" height="34" rx="4" fill="#b8844c" stroke="#3b2c1e" stroke-width="2.6"/>
+      <line x1="12" y1="30" x2="52" y2="30" stroke="#3b2c1e" stroke-width="2"/>
+      <line x1="12" y1="41" x2="52" y2="41" stroke="#3b2c1e" stroke-width="2"/>
+      <line x1="18" y1="18" x2="46" y2="52" stroke="#8a5a2b" stroke-width="3"/>
+    </svg>`,
+    inspeksi: `<svg viewBox="0 0 64 64" width="48" height="48" aria-hidden="true">
+      <circle cx="28" cy="28" r="15" fill="#bae6fd" stroke="#3b2c1e" stroke-width="3"/>
+      <circle cx="28" cy="28" r="10" fill="#e0f2fe" stroke="#3b2c1e" stroke-width="1.6"/>
+      <line x1="39" y1="39" x2="53" y2="53" stroke="#8a5a32" stroke-width="6" stroke-linecap="round"/>
+      <line x1="39" y1="39" x2="53" y2="53" stroke="#3b2c1e" stroke-width="2" stroke-linecap="round"/>
+    </svg>`,
+  };
+
   const SELLER_SVG = `<svg viewBox="0 0 220 220" class="npc-svg" aria-hidden="true">
     <rect width="220" height="220" fill="#fbf5e8"/>
     <path d="M35 220 C40 155 72 140 110 140 C148 140 180 155 185 220 Z" fill="#f0e4cc" stroke="#3b2c1e" stroke-width="4"/>
@@ -251,5 +300,5 @@ window.Loak.Art = (() => {
     return SELLER_SVG;
   }
 
-  return { TOOL_SVG, itemIllustration, itemTransparentSvg, getCanvasItemImage, npcPortrait };
+  return { TOOL_SVG, UPGRADE_SVG, itemIllustration, itemTransparentSvg, getCanvasItemImage, npcPortrait };
 })();

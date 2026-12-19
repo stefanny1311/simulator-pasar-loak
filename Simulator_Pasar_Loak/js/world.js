@@ -201,28 +201,45 @@ window.Loak.World = (() => {
       dpad.up = dpad.down = dpad.left = dpad.right = false;
     });
 
-    // Klik / Tap pada kanvas
-    canvas.addEventListener("pointerdown", (e) => {
-      if (isPaused()) return;
+    // Klik / Tap & Tahan-Geser (ramah layar sentuh HP) pada kanvas
+    let pointerDragging = false;
+
+    function updatePointerTarget(clientX, clientY, checkStallTap) {
       const rect = canvas.getBoundingClientRect();
-      const sx = e.clientX - rect.left;
-      const sy = e.clientY - rect.top;
+      const sx = clientX - rect.left;
+      const sy = clientY - rect.top;
       const wx = sx + camX;
 
-      // Cek klik pada papan/area stasiun (dari papan gantung hingga karpet depan lapak)
-      const clicked = STATIONS.find(
-        (s) => Math.abs(wx - s.x) < (s.id === "etalase" ? 132 : 105) && sy >= viewH * 0.30 && sy <= roadTop() + 26
-      );
-      if (clicked) {
-        walkToStation(clicked.id, true);
-        return;
+      if (checkStallTap) {
+        const clicked = STATIONS.find(
+          (s) => Math.abs(wx - s.x) < (s.id === "etalase" ? 132 : 105) && sy >= viewH * 0.28 && sy <= roadTop() + 26
+        );
+        if (clicked) {
+          pointerDragging = false;
+          walkToStation(clicked.id, true);
+          return;
+        }
       }
 
-      // Klik pada jalan -> jalan ke sana
-      const ny = Math.max(0, Math.min(1, (sy - roadTop()) / (roadBot() - roadTop())));
+      const ny = Math.max(0, Math.min(1, (sy - roadTop()) / Math.max(1, roadBot() - roadTop())));
       player.target = { x: Math.max(70, Math.min(WORLD_W - 70, wx)), normY: ny };
       player.pendingStation = null;
+    }
+
+    canvas.addEventListener("pointerdown", (e) => {
+      if (isPaused()) return;
+      pointerDragging = true;
+      updatePointerTarget(e.clientX, e.clientY, true);
     });
+
+    canvas.addEventListener("pointermove", (e) => {
+      if (!pointerDragging || isPaused()) return;
+      updatePointerTarget(e.clientX, e.clientY, false);
+    });
+
+    const stopPointerDrag = () => { pointerDragging = false; };
+    window.addEventListener("pointerup", stopPointerDrag);
+    window.addEventListener("pointercancel", stopPointerDrag);
 
     function walkToStation(stationId, autoOpen = false) {
       const s = STATIONS.find((st) => st.id === stationId);

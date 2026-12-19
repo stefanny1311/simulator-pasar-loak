@@ -46,11 +46,13 @@ window.Loak.Engine = (() => {
       waktuMenit: C.JAM_BUKA_MENIT, // mulai 06:00 WIB (360)
       uang: C.UANG_AWAL,
       utang: C.UTANG_AWAL,
+      hariTanpaCicil: 0,
+      cicilanPeriodeIni: 0,
       gagalCicilan: 0,
       reputasi: 10,
       energi: C.ENERGI_AWAL,
       skill: { menilai: 5, menawar: 5, restorasi: 5, sejarah: 5 },
-      upgrades: { energi: 0, etalase: 0, stok: 0, inspeksi: 0, bengkel: 0 },
+      upgrades: { energi: 0, etalase: 0, stok: 0, inspeksi: 0, bengkel: 0, lampu_tenda: 0, lidah_emas: 0 },
       stok: [],       // item yang dimiliki (belum dipajang)
       etalase: [],    // { item, harga }
       katalog: {},    // { [templateId]: true }
@@ -67,12 +69,7 @@ window.Loak.Engine = (() => {
         log: [],
         tawaranPending: [], // [{ id, pembeli, slotUid, hargaTawar }]
       },
-      ringkasanHari: {
-        pemasukan: 0,
-        pengeluaran: 0,
-        terjual: 0,
-        dibeli: 0,
-      },
+      ringkasanHari: createEmptyRingkasan(),
       hariTanpaLangka: 0,
       dapatLangkaHariIni: false,
       statusAkhir: null, // null | "menang" | "bangkrut"
@@ -80,9 +77,25 @@ window.Loak.Engine = (() => {
     };
   }
 
-  const energiMaks = (state) => C.ENERGI_AWAL + state.upgrades.energi * 2;
-  const kapStok = (state) => C.KAPASITAS_STOK_AWAL + state.upgrades.stok * 4;
-  const kapEtalase = (state) => C.KAPASITAS_ETALASE_AWAL + state.upgrades.etalase * 2;
+  function createEmptyRingkasan() {
+    return {
+      pemasukan: 0,
+      pengeluaran: 0,
+      terjual: 0,
+      dibeli: 0,
+      biayaBeli: 0,
+      biayaRestorasi: 0,
+      cicilanDibayar: 0,
+      biayaUpgrade: 0,
+      repGain: 0,
+      daftarTerjual: [], // [{ templateId, nama, hargaBeli, hargaJual, untung }]
+    };
+  }
+
+  const energiMaks = (state) => C.ENERGI_AWAL + (state.upgrades.energi || 0) * 2;
+  const kapStok = (state) => C.KAPASITAS_STOK_AWAL + (state.upgrades.stok || 0) * 4;
+  const kapEtalase = (state) => C.KAPASITAS_ETALASE_AWAL + (state.upgrades.etalase || 0) * 2;
+  const jamTutupMaks = (state) => C.JAM_TUTUP_MENIT + (state.upgrades?.lampu_tenda || 0) * 60;
   const totalBarangDimiliki = (state) => state.stok.length + state.etalase.length;
 
   function formatJam(menit) {
@@ -93,17 +106,19 @@ window.Loak.Engine = (() => {
   }
 
   function isTutupMalam(state) {
-    return !!state.pasar.tutupMalam || (state.waktuMenit ?? C.JAM_BUKA_MENIT) >= C.JAM_TUTUP_MENIT;
+    return !!state.pasar.tutupMalam || (state.waktuMenit ?? C.JAM_BUKA_MENIT) >= jamTutupMaks(state);
   }
 
   function majukanWaktu(state, menit) {
     if (isTutupMalam(state)) return { baruTutup: false };
-    state.waktuMenit = Math.min(C.JAM_TUTUP_MENIT, (state.waktuMenit ?? C.JAM_BUKA_MENIT) + menit);
-    if (state.waktuMenit >= C.JAM_TUTUP_MENIT) {
+    const batas = jamTutupMaks(state);
+    state.waktuMenit = Math.min(batas, (state.waktuMenit ?? C.JAM_BUKA_MENIT) + menit);
+    if (state.waktuMenit >= batas) {
       state.pasar.tutupMalam = true;
       state.sore.sudahBuka = false;
-      state.sore.log.unshift(`🌙 [${formatJam(state.waktuMenit)}] Sudah malam, pasar & etalase tutup!`);
-      tambahLog(state, "Sudah pukul 21:00 WIB — pasar & etalase tutup. Waktunya tidur di Kasir & Tidur.");
+      const jamTutup = formatJam(batas);
+      state.sore.log.unshift(`🌙 [${jamTutup}] Sudah malam, pasar & etalase tutup!`);
+      tambahLog(state, `Sudah pukul ${jamTutup} WIB — pasar & etalase tutup. Waktunya evaluasi & tidur.`);
       return { baruTutup: true };
     }
     return { baruTutup: false };
@@ -223,6 +238,7 @@ window.Loak.Engine = (() => {
     if (sumber.biayaMasuk > 0) {
       state.uang -= sumber.biayaMasuk;
       state.ringkasanHari.pengeluaran += sumber.biayaMasuk;
+      state.ringkasanHari.biayaBeli = (state.ringkasanHari.biayaBeli || 0) + sumber.biayaMasuk;
     }
 
     state.pasar.sumberAktif = sumberId;
@@ -244,6 +260,7 @@ window.Loak.Engine = (() => {
     majukanWaktu(state, 20);
     state.uang -= sumber.hargaKotak;
     state.ringkasanHari.pengeluaran += sumber.hargaKotak;
+    state.ringkasanHari.biayaBeli = (state.ringkasanHari.biayaBeli || 0) + sumber.hargaKotak;
     state.ringkasanHari.dibeli += sumber.jumlahBarang;
 
     const isi = [];
@@ -310,8 +327,9 @@ window.Loak.Engine = (() => {
     const nilaiAsli = hitungNilaiAsli(item, state.pasar);
     const nilaiUmum = D.KATEGORI[t.kategori]?.nilaiUmum ?? 50000;
 
-    // Penjual awam menilai asal, pengepul menilai tepat
-    const persepsi = lerp(nilaiUmum, nilaiAsli, penjual.pengetahuan);
+    // Penjual awam menilai asal, pengepul menilai tepat (Lidah Emas melunakkan harga buka penjual)
+    const diskonLidah = 1 - (state.upgrades?.lidah_emas || 0) * 0.05;
+    const persepsi = lerp(nilaiUmum, nilaiAsli, penjual.pengetahuan) * diskonLidah;
     const hargaMinimal = roundRp(persepsi * penjual.faktorKeras);
     const hargaAwal = roundRp(Math.max(hargaMinimal + 10000, persepsi * 1.3));
 
@@ -410,6 +428,7 @@ window.Loak.Engine = (() => {
 
     state.uang -= hargaBayar;
     state.ringkasanHari.pengeluaran += hargaBayar;
+    state.ringkasanHari.biayaBeli = (state.ringkasanHari.biayaBeli || 0) + hargaBayar;
     state.ringkasanHari.dibeli += 1;
     item.hargaBeli = hargaBayar;
     item.terjualAtauPergi = true;
@@ -481,6 +500,7 @@ window.Loak.Engine = (() => {
     const kondisiAwal = item.kondisi;
     state.uang -= aksi.biaya;
     state.ringkasanHari.pengeluaran += aksi.biaya;
+    state.ringkasanHari.biayaRestorasi = (state.ringkasanHari.biayaRestorasi || 0) + aksi.biaya;
     state.energi -= aksi.waktu;
     majukanWaktu(state, 15 * aksi.waktu);
 
@@ -715,20 +735,32 @@ window.Loak.Engine = (() => {
     const idx = state.etalase.findIndex((s) => s.item.uid === itemUid);
     if (idx === -1) return false;
     const [slot] = state.etalase.splice(idx, 1);
+    const t = D.TEMPLATE_MAP[slot.item.templateId];
+    const modal = slot.item.hargaBeli || 0;
     state.uang += harga;
     state.ringkasanHari.pemasukan += harga;
     state.ringkasanHari.terjual += 1;
+    if (!Array.isArray(state.ringkasanHari.daftarTerjual)) state.ringkasanHari.daftarTerjual = [];
+    state.ringkasanHari.daftarTerjual.push({
+      templateId: slot.item.templateId,
+      nama: t?.nama || "Barang Antik",
+      hargaBeli: modal,
+      hargaJual: harga,
+      untung: harga - modal,
+    });
 
     // Jika menjual replika dengan harga terlalu mahal, reputasi bisa sedikit turun
     const asli = hitungNilaiAsli(slot.item, state.pasar);
     if (slot.item.keaslian === "replika" && harga > asli * 2.5) {
       state.reputasi = Math.max(0, state.reputasi - 3);
+      state.ringkasanHari.repGain = (state.ringkasanHari.repGain || 0) - 3;
       state.sore.log.unshift(`⚠️ ${namaPembeli} menyadari barang itu replika! (-3 Reputasi)`);
     } else {
       state.reputasi += 1;
+      state.ringkasanHari.repGain = (state.ringkasanHari.repGain || 0) + 1;
     }
 
-    tambahLog(state, `Menjual ${D.TEMPLATE_MAP[slot.item.templateId].nama} seharga ${formatRp(harga)}.`);
+    tambahLog(state, `Menjual ${t.nama} seharga ${formatRp(harga)}.`);
     return true;
   }
 
@@ -855,6 +887,7 @@ window.Loak.Engine = (() => {
 
     state.uang -= biaya;
     state.ringkasanHari.pengeluaran += biaya;
+    state.ringkasanHari.biayaRestorasi = (state.ringkasanHari.biayaRestorasi || 0) + biaya;
     tw.sudahBonus = true;
     tw.kesabaran = Math.min(tw.kesabaranMaks ?? 4, (tw.kesabaran ?? 3) + 1.5);
     tw.hargaTawar = roundRp(Math.min(tw.anggaranMaks || tw.hargaPasang * 1.5, tw.hargaTawar * 1.05));
@@ -887,11 +920,28 @@ window.Loak.Engine = (() => {
     if (!lore || !pilihan) return { ok: false, pesan: "Pilihan tidak valid." };
 
     const efek = pilihan.efek || {};
+    const itemLore = state.stok.find((i) => i.uid === itemUid);
     if (efek.uang) {
       state.uang += efek.uang;
       state.ringkasanHari.pemasukan += efek.uang;
+      if (efek.hapusItem && itemLore) {
+        const tl = D.TEMPLATE_MAP[itemLore.templateId];
+        const modal = itemLore.hargaBeli || 0;
+        state.ringkasanHari.terjual += 1;
+        if (!Array.isArray(state.ringkasanHari.daftarTerjual)) state.ringkasanHari.daftarTerjual = [];
+        state.ringkasanHari.daftarTerjual.push({
+          templateId: itemLore.templateId,
+          nama: `${tl?.nama || "Barang"} (Lore)`,
+          hargaBeli: modal,
+          hargaJual: efek.uang,
+          untung: efek.uang - modal,
+        });
+      }
     }
-    if (efek.reputasi) state.reputasi += efek.reputasi;
+    if (efek.reputasi) {
+      state.reputasi += efek.reputasi;
+      state.ringkasanHari.repGain = (state.ringkasanHari.repGain || 0) + efek.reputasi;
+    }
     if (efek.hapusItem) {
       state.stok = state.stok.filter((i) => i.uid !== itemUid);
     }
@@ -901,6 +951,10 @@ window.Loak.Engine = (() => {
   }
 
   // --- 8. Malam: Utang, Upgrade, Tren, Hari Berikutnya ---
+  function sisaHariJatuhTempo(state) {
+    return Math.max(1, C.INTERVAL_CICILAN - (state.hariTanpaCicil || 0));
+  }
+
   function bayarUtang(state, jumlah) {
     const bayar = Math.min(state.utang, Math.round(Number(jumlah)));
     if (!Number.isFinite(bayar) || bayar <= 0) return { ok: false, pesan: "Masukkan nominal cicilan yang valid." };
@@ -909,14 +963,37 @@ window.Loak.Engine = (() => {
     state.uang -= bayar;
     state.utang -= bayar;
     state.ringkasanHari.pengeluaran += bayar;
-    tambahLog(state, `Membayar utang ${formatRp(bayar)}. Sisa: ${formatRp(state.utang)}.`);
+    state.ringkasanHari.cicilanDibayar = (state.ringkasanHari.cicilanDibayar || 0) + bayar;
+    state.cicilanPeriodeIni = (state.cicilanPeriodeIni || 0) + bayar;
+
+    let infoReset = "";
+    const target = Math.min(state.utang + bayar, C.JUMLAH_CICILAN);
+    if (state.cicilanPeriodeIni >= target) {
+      state.hariTanpaCicil = 0;
+      state.cicilanPeriodeIni = 0;
+      infoReset = " Tenggat 7 hari direset (bebas bunga)!";
+    }
+
+    tambahLog(state, `Membayar utang ${formatRp(bayar)}. Sisa: ${formatRp(state.utang)}.${infoReset}`);
 
     if (state.utang <= 0) {
       state.utang = 0;
       state.statusAkhir = "menang";
       return { ok: true, pesan: "SELAMAT! Seluruh utang warisan lunas!" };
     }
-    return { ok: true, pesan: `Berhasil mencicil ${formatRp(bayar)}.` };
+    return { ok: true, pesan: `Berhasil mencicil ${formatRp(bayar)}.${infoReset}` };
+  }
+
+  function pinjamDarurat(state) {
+    if (state.uang >= 35000 || state.stok.length > 0 || state.etalase.length > 0) {
+      return { ok: false, pesan: "Pinjaman darurat hanya tersedia saat modal habis & tanpa barang." };
+    }
+    const cair = 150000;
+    const tambahUtang = 200000;
+    state.uang += cair;
+    state.utang += tambahUtang;
+    tambahLog(state, `Pinjaman modal darurat +${formatRp(cair)} (Utang +${formatRp(tambahUtang)}).`);
+    return { ok: true, pesan: `Modal darurat +${formatRp(cair)} cair! Utang bertambah +${formatRp(tambahUtang)}.` };
   }
 
   function hargaUpgrade(state, upgradeId) {
@@ -936,8 +1013,13 @@ window.Loak.Engine = (() => {
 
     state.uang -= harga;
     state.ringkasanHari.pengeluaran += harga;
+    state.ringkasanHari.biayaUpgrade = (state.ringkasanHari.biayaUpgrade || 0) + harga;
     state.upgrades[upgradeId] = lvl + 1;
     if (upgradeId === "energi") state.energi += 2;
+    if (upgradeId === "lidah_emas") state.skill.menawar = Math.min(100, +(state.skill.menawar + 8).toFixed(1));
+    if (upgradeId === "lampu_tenda" && state.pasar.tutupMalam && state.waktuMenit < jamTutupMaks(state)) {
+      state.pasar.tutupMalam = false;
+    }
     tambahLog(state, `Upgrade ${u.nama} ke Lv.${lvl + 1}.`);
     return { ok: true, pesan: `${u.nama} naik ke Lv.${lvl + 1}!` };
   }
@@ -962,18 +1044,23 @@ window.Loak.Engine = (() => {
     if (state.statusAkhir) return { ok: false, pesan: "Permainan sudah selesai." };
 
     const catatan = [];
-    // Cek cicilan berkala
-    if (state.hari % C.INTERVAL_CICILAN === 0 && state.utang > 0) {
-      const tagihan = Math.min(state.utang, C.JUMLAH_CICILAN);
-      if (state.uang >= tagihan) {
-        state.uang -= tagihan;
-        state.utang -= tagihan;
-        catatan.push(`Cicilan minggu ini otomatis terbayar: ${formatRp(tagihan)}.`);
-        if (state.utang <= 0) state.statusAkhir = "menang";
-      } else {
-        state.gagalCicilan += 1;
-        state.reputasi = Math.max(0, state.reputasi - 5);
-        catatan.push(`⚠️ Gagal bayar cicilan ${formatRp(tagihan)}! (${state.gagalCicilan}/${C.MAKS_GAGAL_CICILAN})`);
+    // Cek batas 7 hari pembayaran utang: jika lewat 7 hari belum mencicil minimal Rp500rb, utang BERTAMBAH!
+    if (state.utang > 0) {
+      state.hariTanpaCicil = (state.hariTanpaCicil || 0) + 1;
+      const target = Math.min(state.utang, C.JUMLAH_CICILAN);
+      if ((state.cicilanPeriodeIni || 0) >= target) {
+        state.hariTanpaCicil = 0;
+        state.cicilanPeriodeIni = 0;
+      } else if (state.hariTanpaCicil >= C.INTERVAL_CICILAN) {
+        const denda = C.DENDA_UTANG || C.JUMLAH_CICILAN;
+        state.utang += denda;
+        state.hariTanpaCicil = 0;
+        state.cicilanPeriodeIni = 0;
+        state.gagalCicilan = (state.gagalCicilan || 0) + 1;
+        state.reputasi = Math.max(0, state.reputasi - 3);
+        catatan.push(
+          `⚠️ Lewat ${C.INTERVAL_CICILAN} hari belum mencicil ${formatRp(target)}! Bunga/denda menambah utang +${formatRp(denda)} menjadi ${formatRp(state.utang)} (${state.gagalCicilan}/${C.MAKS_GAGAL_CICILAN}).`
+        );
         if (state.gagalCicilan >= C.MAKS_GAGAL_CICILAN) {
           state.statusAkhir = "bangkrut";
         }
@@ -991,28 +1078,35 @@ window.Loak.Engine = (() => {
     state.pasar.daftarTemuan = [];
     state.pasar.tutupMalam = false;
     state.sore = { sudahBuka: false, log: [], tawaranPending: [] };
-    state.ringkasanHari = { pemasukan: 0, pengeluaran: 0, terjual: 0, dibeli: 0 };
+    state.ringkasanHari = createEmptyRingkasan();
 
     updateTren(state.pasar);
     catatan.push(`Hari ${state.hari} dimulai — ${state.pasar.event.ikon} ${state.pasar.event.nama}.`);
     tambahLog(state, catatan.join(" "));
-    saveGame(state);
+    saveGame(state, activeSlot, { immediate: true });
 
     return { ok: true, pesan: catatan.join(" ") };
   }
 
-  // --- 9. Save / Load (3 Slot) ---
+  // --- 9. Save / Load (3 Slot: MySQL Database per User + Fallback LocalStorage) ---
   const MAX_SLOTS = 3;
   const LAST_SLOT_KEY = `${C.SAVE_KEY}_last_slot`;
   const slotKey = (slot) => `${C.SAVE_KEY}_slot_${slot}`;
   let activeSlot = 1;
+
+  const getDB = () => (window.Loak?.DB?.isAuthenticated?.() ? window.Loak.DB : null);
 
   function normalizeState(parsed) {
     if (!parsed || parsed.version !== C.SAVE_VERSION) return null;
     const faseMap = { berburu: "subuh", restorasi: "siang", lapak: "sore" };
     if (faseMap[parsed.fase]) parsed.fase = faseMap[parsed.fase];
     if (typeof parsed.waktuMenit !== "number") parsed.waktuMenit = C.JAM_BUKA_MENIT;
+    if (typeof parsed.hariTanpaCicil !== "number") parsed.hariTanpaCicil = (Math.max(1, parsed.hari || 1) - 1) % C.INTERVAL_CICILAN;
+    if (typeof parsed.cicilanPeriodeIni !== "number") parsed.cicilanPeriodeIni = 0;
     if (parsed.pasar && typeof parsed.pasar.tutupMalam !== "boolean") parsed.pasar.tutupMalam = false;
+    parsed.upgrades = { energi: 0, etalase: 0, stok: 0, inspeksi: 0, bengkel: 0, lampu_tenda: 0, lidah_emas: 0, ...(parsed.upgrades || {}) };
+    parsed.ringkasanHari = { ...createEmptyRingkasan(), ...(parsed.ringkasanHari || {}) };
+    if (!Array.isArray(parsed.ringkasanHari.daftarTerjual)) parsed.ringkasanHari.daftarTerjual = [];
     return parsed;
   }
 
@@ -1035,6 +1129,11 @@ window.Loak.Engine = (() => {
     return activeSlot;
   }
 
+  function setActiveSlot(slot) {
+    activeSlot = clamp(Math.round(Number(slot) || 1), 1, MAX_SLOTS);
+    return activeSlot;
+  }
+
   function readSlotRaw(slot) {
     try {
       const raw = localStorage.getItem(slotKey(slot));
@@ -1045,7 +1144,7 @@ window.Loak.Engine = (() => {
     }
   }
 
-  function getSlotList() {
+  function getLocalSlotList() {
     migrateLegacySave();
     const list = [];
     for (let i = 1; i <= MAX_SLOTS; i++) {
@@ -1071,7 +1170,15 @@ window.Loak.Engine = (() => {
     return list;
   }
 
+  function getSlotList() {
+    const db = getDB();
+    if (db) return db.getSlots();
+    return getLocalSlotList();
+  }
+
   function getLastSlot() {
+    const db = getDB();
+    if (db) return db.getLastSlot();
     migrateLegacySave();
     try {
       const last = Number(localStorage.getItem(LAST_SLOT_KEY));
@@ -1083,14 +1190,19 @@ window.Loak.Engine = (() => {
     return null;
   }
 
-  function saveGame(state, slot = activeSlot) {
+  function saveGame(state, slot = activeSlot, opts = {}) {
     const target = clamp(Math.round(Number(slot) || 1), 1, MAX_SLOTS);
     activeSlot = target;
+    const db = getDB();
+    if (db) {
+      return db.queueSaveSlot(target, state, opts);
+    }
     try {
       state.savedAt = Date.now();
       localStorage.setItem(slotKey(target), JSON.stringify(state));
       localStorage.setItem(LAST_SLOT_KEY, String(target));
     } catch (_) {}
+    return Promise.resolve({ ok: true, local: true });
   }
 
   function loadSlot(slot) {
@@ -1107,23 +1219,28 @@ window.Loak.Engine = (() => {
     const target = clamp(Math.round(Number(slot) || 1), 1, MAX_SLOTS);
     activeSlot = target;
     const fresh = createInitialState();
-    saveGame(fresh, target);
+    saveGame(fresh, target, { immediate: true });
     return fresh;
   }
 
   function deleteSlot(slot) {
     const target = clamp(Math.round(Number(slot) || 1), 1, MAX_SLOTS);
+    const db = getDB();
+    if (db) {
+      return db.deleteSlot(target);
+    }
     try {
       localStorage.removeItem(slotKey(target));
       const next = getLastSlot();
       if (next) localStorage.setItem(LAST_SLOT_KEY, String(next));
       else localStorage.removeItem(LAST_SLOT_KEY);
     } catch (_) {}
+    return Promise.resolve({ ok: true, local: true });
   }
 
   function loadGame() {
     const last = getLastSlot();
-    if (last) return loadSlot(last) || createInitialState();
+    if (last && !getDB()) return loadSlot(last) || createInitialState();
     return createInitialState();
   }
 
@@ -1133,7 +1250,7 @@ window.Loak.Engine = (() => {
 
   return {
     clamp, lerp, sigmoid, randomInt, roundRp, formatRp, formatJam,
-    createInitialState, energiMaks, kapStok, kapEtalase, totalBarangDimiliki,
+    createInitialState, energiMaks, kapStok, kapEtalase, jamTutupMaks, totalBarangDimiliki,
     isTutupMalam, majukanWaktu,
     hitungNilaiAsli, estimasiNilai,
     rollRarity, generateItem, bukaSumber,
@@ -1143,8 +1260,9 @@ window.Loak.Engine = (() => {
     taruhEtalase, tarikEtalase, pickPembeli, panggilPelanggan, simulasiSore,
     terimaTawaranPembeli, tolakTawaranPembeli, tawarBalikPembeli, ceritakanBarang, tahanHarga, beriBonusKecil,
     cekLore, pilihLore,
-    bayarUtang, hargaUpgrade, beliUpgrade, updateTren, lanjutHari,
-    MAX_SLOTS, getActiveSlot, getSlotList, getLastSlot,
+    sisaHariJatuhTempo, bayarUtang, pinjamDarurat, hargaUpgrade, beliUpgrade, updateTren, lanjutHari,
+    MAX_SLOTS, normalizeState, getActiveSlot, setActiveSlot,
+    getSlotList, getLocalSlotList, readLocalSlot: readSlotRaw, getLastSlot,
     saveGame, loadSlot, startNewInSlot, deleteSlot, loadGame, resetGame,
   };
 })();

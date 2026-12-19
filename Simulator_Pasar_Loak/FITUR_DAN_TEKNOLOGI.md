@@ -7,7 +7,7 @@ Dokumen ini merangkum seluruh **fitur permainan**, **mekanik simulasi**, serta *
 ## 1. Gambaran Umum Permainan
 Pemain berperan sebagai pewaris sebuah lapak kecil di **Pasar Loak Barang Antik Sidomulyo** dengan modal awal **Rp500.000** dan utang warisan sebesar **Rp10.000.000**.
 - **Kondisi Menang**: Melunasi seluruh utang warisan hingga `Rp0`.
-- **Kondisi Kalah (Bangkrut)**: Gagal membayar cicilan wajib (`Rp500.000` setiap `7 hari`) sebanyak `3 kali`.
+- **Kondisi Kalah (Bangkrut)**: Menunggak cicilan utang (`Rp500.000` setiap `7 hari`) sebanyak `5 kali` — setiap lewat `7 hari` tanpa mencicil, utang **bertambah `+Rp500.000`** (bunga/denda).
 
 ---
 
@@ -23,21 +23,28 @@ Proyek ini dibangun menggunakan teknologi web standar (**Vanilla Web Stack**) ta
 | **Dunia Permainan 2.5D** | **HTML5 Canvas 2D API** | *Game loop* berbasis `requestAnimationFrame` & *delta-time*, *High-DPI scaling* (`devicePixelRatio`), *Offscreen Canvas Caching* untuk latar *mirror* bebas kedipan, kamera *smooth follow*, *Y-depth sorting*, dan *depth scaling*. |
 | **Ilustrasi Vektor** | **Inline SVG & Data URI Cache** | 20 ilustrasi barang antik unik bergaya *ligne-claire*, 4 ikon alat inspeksi, potret penjual fallback, serta konversi `data:image/svg+xml` ke `Image` transparan untuk digambar langsung di atas meja kanvas. |
 | **Aset Ilustrasi Raster** | **JPEG Artwork (`assets/`)** | Latar jalan pasar bergaya komik/cat air (`market_bg.jpg`), potret karakter (`npc_collector.jpg`, `npc_woman.jpg`), serta ilustrasi barang (`item_radio.jpg`, `item_vinyl.jpg`). |
-| **Penyimpanan Lokal** | **Web Storage API (`localStorage`)** | Sistem **Save / Load 3 Slot** dalam format JSON lengkap dengan penanda waktu (`savedAt`), nomor versi save (`SAVE_VERSION`), dan migrasi otomatis dari save lama. |
-| **Server Lokal (Opsional)** | **XAMPP (Apache)** | Menjalankan permainan melalui `http://localhost/Simulator_Pasar_Loak/`. |
+| **Backend & Database** | **PHP 8.2 (PDO) + MySQL / MariaDB** | REST API autentikasi multi-user (`password_hash` Bcrypt & PHP Session) serta penyimpanan **3 slot save per user** di database `db_simulator_pasar_loak` (otomatis dibuat saat pertama kali diakses). |
+| **Penyimpanan Fallback** | **Web Storage API (`localStorage`)** | Mode Tamu (*offline fallback*) 3 slot di browser jika dimainkan tanpa menyalakan Apache/MySQL, lengkap dengan fitur **1-klik Impor Save Lokal ke Database**. |
+| **Server Lokal** | **XAMPP (Apache + MySQL)** | Menjalankan permainan & database melalui `http://localhost/Simulator_Pasar_Loak/`. |
+| **Monetisasi Iklan** | **Google AdSense (`adsbygoogle.js` + `ads.txt`)** | Verifikasi kepemilikan publisher (`pub-4626501946259699`, `DIRECT`, `f08c47fec0942fa0`), dukungan *Auto Ads*, serta bar banner responsif di luar area kanvas (`js/ads.js`). |
 
-### Arsitektur 4 Lapisan File
+### Arsitektur File Proyek
 ```text
 Simulator_Pasar_Loak/
 ├── index.html                    # Struktur utama aplikasi & urutan pemuatan script
-├── style.css                     # Seluruh tema ligne-claire, lemari kayu etalase, & animasi scan
+├── style.css                     # Seluruh tema ligne-claire, lemari kayu etalase, & animasi
+├── database.sql                  # Skema SQL MySQL/MariaDB (tabel users, game_saves, & view)
+├── api/
+│   ├── config.php                # Koneksi PDO MySQL + auto-create database & tabel
+│   └── index.php                 # Endpoint JSON: register, login, logout, save/load/delete slot
 ├── assets/                       # Aset gambar ilustrasi latar, potret NPC, dan barang
 ├── js/
 │   ├── data.js   (Loak.DATA)     # Data statis: config, 20 barang, atribut, alat, NPC, lore, upgrade
 │   ├── art.js    (Loak.Art)      # Ilustrasi SVG 20 barang, 4 ikon alat, & cache gambar transparan
 │   ├── engine.js (Loak.Engine)   # Logika & matematika simulasi murni (terpisah dari DOM/UI)
+│   ├── db.js     (Loak.DB)       # Klien autentikasi user & sinkronisasi auto-save MySQL
 │   ├── world.js  (Loak.World)    # Kanvas jalan pasar 2.5D, pergerakan pemain, NPC, cuaca, & lapak
-│   └── ui.js                     # Pengendali HUD, menu utama, tutorial, & semua modal interaksi
+│   └── ui.js                     # Pengendali HUD, login/register, menu utama, tutorial, & modal
 └── README.md
 ```
 
@@ -45,10 +52,11 @@ Simulator_Pasar_Loak/
 
 ## 3. Daftar Lengkap Seluruh Fitur Permainan
 
-### A. Menu Utama & Sistem Save 3 Slot
-- **Menu Utama di Awal Game**: Menampilkan pilihan **Lanjutkan Game** (langsung memuat slot terakhir beserta ringkasan Hari, Jam, & Uang), **Load Save (3 Slot)**, dan **Mulai Game Baru**.
-- **Manajemen 3 Slot Save**: Pemain dapat menyimpan, memuat, menimpa (dengan konfirmasi), atau menghapus data di `Slot 1`, `Slot 2`, dan `Slot 3` kapan saja melalui tombol **`💾`** di kanan atas.
-- **Migrasi Save Otomatis**: Data penyimpanan versi awal otomatis dipindahkan ke `Slot 1` tanpa kehilangan progres.
+### A. Akun Multi-User Database MySQL, Menu Utama & Save 3 Slot
+- **Registrasi & Login Multi-User (`users` & `game_saves`)**: Setiap pemain bisa membuat akun (`username`, `nama_lengkap`, `password` terenkripsi Bcrypt) sehingga data save tidak tercampur antar pemain.
+- **Auto-Create Database & Skema SQL**: Database `db_simulator_pasar_loak` dibuat otomatis oleh `api/config.php` saat Apache & MySQL XAMPP menyala, atau bisa diimpor manual dari `database.sql` lewat phpMyAdmin (termasuk `VIEW v_user_saves` untuk memantau progres tiap pemain).
+- **Menu Utama & Manajemen 3 Slot Save per User**: Menampilkan pilihan **Lanjutkan Game**, **Load Save (3 Slot)**, **Mulai Game Baru**, serta **Ganti Akun / Logout**. Setiap aksi penting tersimpan otomatis (*debounced auto-save* + *flush* saat tutup tab), disertai indikator live `👤 @username ☁️` di bar atas.
+- **Mode Tamu & Impor 1-Klik**: Tetap bisa dimainkan secara lokal (`localStorage`) bila MySQL belum dinyalakan, lengkap dengan tombol **`📥 Impor Save Browser Lokal ke Akun`** saat pemain login ke akun baru.
 
 ### B. Tutorial Lengkap & Pemandu Hari Pertama
 - **Buku Panduan 7 Slide**: Muncul otomatis saat pertama kali bermain (dan dapat dibuka ulang kapan saja lewat tombol **`❓`**), menjelaskan tujuan game, HUD, kontrol gerak, 4 lokasi berburu, fungsi 4 alat inspeksi, bengkel & patina, status ekonomi pelanggan, negosiasi etalase, hingga aturan jam tutup.
@@ -107,4 +115,5 @@ Simulator_Pasar_Loak/
 - **5 Cerita Sejarah (Lore) Berbasis Data**: Terbuka otomatis saat atribut pemicu pada barang milikmu berhasil diungkap (misal *Stiker Studio RRI 1957* atau *Tanda Tangan di Balik Cat*), menghadirkan pilihan dilema antara uang besar atau tambahan Reputasi tinggi.
 - **Tren Harga 6 Kategori & 5 Event Harian**: Harga pasar naik-turun setiap pergantian hari menggunakan rumus pemulihan + fluktuasi acak + lonjakan event (*Hari Cerah, Hujan Deras, Festival Kota, Film Analog Viral, Komunitas Antik Berkunjung*).
 - **4 Skill & Katalog 20 Koleksi**: Skill *Menilai*, *Menawar*, *Restorasi*, dan *Sejarah* meningkat secara alami dari aktivitas pemain; setiap barang yang ditemukan tercatat permanen di **Katalog Koleksi**.
-- **5 Upgrade Lapak & Cicilan Utang**: Di **Kasir & Tidur**, pemain dapat mencicil utang kapan saja serta membeli upgrade bertingkat (*Kopi & Istirahat*, *Rak Etalase Baru*, *Gudang Mini*, *Lensa Presisi*, dan *Meja Bengkel*).
+- **7 Upgrade Lapak & Skill + Evaluasi Malam Bergaya Pasar Malam**: Layar **Evaluasi Malam — Akhir Hari** menampilkan papan kayu gantung berantai dengan lampu hias, laporan **Barang Terjual** terperinci (*modal → untung*), stempel **Untung Bersih Hari Ini**, cicilan utang langsung (+ tombol **Pinjam Modal Darurat** bila kehabisan kas), dan grid kartu upgrade berilustrasi SVG (*Meja Lipat Tambahan*, *Lampu Badai / Tenda* `+1 jam jaga lapak`, *Mesin Poles Karat*, *Skill: Lidah Emas*, *Kopi & Istirahat*, *Gudang Mini*, dan *Lensa Presisi*).
+- **Dukungan Versi HP (Mobile & PWA)**: Dilengkapi `manifest.json`, tinggi layar adaptif (`100dvh` + `viewport-fit=cover`), D-Pad sentuh lebih besar di atas dock bawah, gestur *touch drag-to-walk* langsung di kanvas, input `16px` (anti *auto-zoom* browser HP), serta tata letak responsif untuk layar *portrait* maupun *landscape*.

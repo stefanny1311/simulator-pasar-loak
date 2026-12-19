@@ -1,0 +1,10 @@
+{
+  "name": "Simulator Pasar Loak — Sidomulyo",
+  "short_name": "Pasar Loak",
+  "description": "Game simulasi berburu, inspeksi, restorasi, dan jual beli barang antik di Pasar Loak Sidomulyo.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#3b2c1e",
+  "theme_color": "#3b2c1e"
+}

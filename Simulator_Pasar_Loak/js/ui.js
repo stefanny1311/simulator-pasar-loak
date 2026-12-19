@@ -10,6 +10,7 @@
 (() => {
   const D = window.Loak.DATA;
   const E = window.Loak.Engine;
+  const DB = window.Loak.DB;
   const W = window.Loak.World;
   const Art = window.Loak.Art;
 
@@ -41,19 +42,21 @@
   function showOverlay(html, kind = null) {
     stopRepairLoop();
     $("overlay").innerHTML = html;
+    $("overlay").classList.toggle("night-eval-mode", kind === "eval");
     $("overlay").classList.remove("hidden");
     overlayOpen = true;
     activeOverlayKind = kind;
     $("walkHint").style.display = "none";
     $("touchPad").style.display = "none";
     $("questBanner").classList.add("hidden");
-    const hideDock = kind === "menu" || kind === "slots-menu";
+    const hideDock = kind === "menu" || kind === "slots-menu" || kind === "auth" || kind === "eval";
     $("phaseDock").style.display = hideDock ? "none" : "";
   }
 
   function closeOverlay() {
     stopRepairLoop();
     $("overlay").classList.add("hidden");
+    $("overlay").classList.remove("night-eval-mode");
     $("overlay").innerHTML = "";
     overlayOpen = false;
     activeOverlayKind = null;
@@ -70,7 +73,7 @@
   }
 
   const isLockedOverlay = () =>
-    !!state.statusAkhir || activeOverlayKind === "menu" || activeOverlayKind === "slots-menu";
+    !!state.statusAkhir || activeOverlayKind === "menu" || activeOverlayKind === "slots-menu" || activeOverlayKind === "auth";
 
   $("overlay").addEventListener("click", (e) => {
     if (e.target === $("overlay") && !isLockedOverlay()) closeOverlay();
@@ -108,9 +111,11 @@
         state.statusAkhir ||
         E.isTutupMalam(state) ||
         activeOverlayKind === "tutorial" ||
+        activeOverlayKind === "auth" ||
         activeOverlayKind === "menu" ||
         activeOverlayKind === "slots-menu" ||
-        activeOverlayKind === "slots";
+        activeOverlayKind === "slots" ||
+        activeOverlayKind === "eval";
       if (pauseClock) return;
       const { baruTutup } = E.majukanWaktu(state, dt * 2.5);
       const curMin = Math.floor(state.waktuMenit);
@@ -119,8 +124,9 @@
         renderTopBar();
       }
       if (baruTutup) {
+        const jamTutup = E.formatJam(E.jamTutupMaks(state));
         E.saveGame(state);
-        showToast("🌙 Sudah pukul 21:00 WIB! Pasar & etalase tutup — waktunya tidur.");
+        showToast(`🌙 Sudah pukul ${jamTutup} WIB! Pasar & etalase tutup — waktunya evaluasi & tidur.`);
         renderQuestBanner();
         if (activeOverlayKind === "etalase") openEtalaseOverlay();
         else if (activeOverlayKind === "sumber" && activeSumberId) openSumberOverlay(activeSumberId);
@@ -173,14 +179,25 @@
     const tutup = E.isTutupMalam(state);
     const jamTxt = E.formatJam(state.waktuMenit ?? D.CONFIG.JAM_BUKA_MENIT);
 
+    let dbPill = `<span class="user-pill" title="Mode lokal (tersimpan di browser)">💻 Lokal</span>`;
+    if (DB?.isAuthenticated()) {
+      const snap = DB.getSnapshot();
+      const cls = snap.syncState === "saving" ? "db-saving" : snap.syncState === "error" ? "db-err" : "db-ok";
+      const ico = snap.syncState === "saving" ? "⏳" : snap.syncState === "error" ? "⚠️" : "☁️";
+      dbPill = `<span class="user-pill ${cls}" title="Tersambung ke Database MySQL (${esc(snap.user.username)})">👤 @${esc(snap.user.username)} ${ico}</span>`;
+    }
+
     $("topLeft").innerHTML = `
-      SIMULATOR PASAR LOAK <span class="sep">|</span> HARI ${state.hari}
+      <span class="brand-title-txt">SIMULATOR PASAR LOAK <span class="sep">|</span></span> HARI ${state.hari}
       <span class="clock-pill ${tutup ? "closed" : ""}">${tutup ? "🌙" : "🕐"} ${jamTxt} WIB • ${tutup ? "TUTUP" : "BUKA"}</span>
+      ${dbPill}
     `;
+    const denda = formatShortRp(D.CONFIG.DENDA_UTANG || D.CONFIG.JUMLAH_CICILAN);
+    const sisaHari = E.sisaHariJatuhTempo(state);
     $("topRight").innerHTML = `
       <span>Uang: <b>${E.formatRp(state.uang)}</b></span>
       <span class="sep">|</span>
-      <span class="debt-text">Utang: ${E.formatRp(state.utang)} (-${cicil}/mgg)</span>
+      <span class="debt-text" title="Cicil minimal ${E.formatRp(D.CONFIG.JUMLAH_CICILAN)} dalam ${sisaHari} hari agar utang tidak bertambah +${E.formatRp(D.CONFIG.DENDA_UTANG || D.CONFIG.JUMLAH_CICILAN)}">Utang: ${E.formatRp(state.utang)} (+${denda}/7hr • ${sisaHari}h)</span>
       <span class="sep">|</span>
       <span>Energi: <b>${state.energi}/${E.energiMaks(state)} ⚡</b></span>
       <span class="sep">|</span>
@@ -235,12 +252,13 @@
       return;
     }
 
-    // Jika sudah malam (21:00 WIB), selalu tampilkan pengingat tidur
+    // Jika sudah malam (jam tutup), selalu tampilkan pengingat evaluasi & tidur
     if (E.isTutupMalam(state)) {
+      const jamTutup = E.formatJam(E.jamTutupMaks(state));
       el.innerHTML = `
-        <span class="quest-badge" style="background:#f8dcd8;color:var(--danger)">🌙 21:00 TUTUP</span>
-        <span class="quest-text">Pasar &amp; etalase sudah tutup! Jalan ke 📒 <b>Kasir &amp; Tidur</b> untuk lanjut ke Hari #${state.hari + 1}.</span>
-        <button class="btn-sm primary" id="btnQuestGo">Tidur →</button>
+        <span class="quest-badge" style="background:#f8dcd8;color:var(--danger)">🌙 ${jamTutup} TUTUP</span>
+        <span class="quest-text">Pasar &amp; etalase sudah tutup! Jalan ke 📒 <b>Kasir &amp; Tidur</b> untuk evaluasi &amp; lanjut ke Hari #${state.hari + 1}.</span>
+        <button class="btn-sm primary" id="btnQuestGo">Evaluasi →</button>
       `;
       el.classList.remove("hidden");
       $("btnQuestGo").onclick = () => world.walkToStation("kasir", true);
@@ -320,7 +338,7 @@
         </div>`,
       body: `<ul class="tut-list">
           <li><b>Jam Pasar (06:00–21:00 WIB):</b> Terus berjalan saat kamu berkeliling &amp; beraktivitas. Pukul <b>21:00</b> pasar &amp; etalase <b>otomatis tutup</b>!</li>
-          <li><b>Uang &amp; Utang:</b> Modal belanjamu, dan cicilan wajib <b>${E.formatRp(D.CONFIG.JUMLAH_CICILAN)}</b> yang ditarik otomatis tiap <b>${D.CONFIG.INTERVAL_CICILAN} hari</b>.</li>
+          <li><b>Uang &amp; Utang:</b> Cicil minimal <b>${E.formatRp(D.CONFIG.JUMLAH_CICILAN)}</b> di <b>Kasir &amp; Tidur</b> setiap <b>${D.CONFIG.INTERVAL_CICILAN} hari</b>. Jika lewat ${D.CONFIG.INTERVAL_CICILAN} hari belum mencicil, <b>utangmu bertambah +${E.formatRp(D.CONFIG.DENDA_UTANG || D.CONFIG.JUMLAH_CICILAN)}</b> (bunga/denda)!</li>
           <li><b>Energi ⚡:</b> Dipakai untuk berburu, inspeksi, dan restorasi. Terisi penuh lagi setelah tidur.</li>
           <li><b>Reputasi ⭐:</b> Semakin tinggi, semakin banyak pelanggan &amp; semakin percaya pada hargamu.</li>
           <li><b>Tombol Kanan Atas:</b> <b>❓</b> Panduan • <b>📈</b> Tren harga, event, skill &amp; catatan • <b>📚</b> Katalog 20 koleksi barang • <b>🔄</b> Reset dari Hari #1.</li>
@@ -423,6 +441,7 @@
 
     const finish = () => {
       try { localStorage.setItem(TUTORIAL_KEY, "1"); } catch (_) {}
+      DB?.markTutorialDone?.();
       closeOverlay();
       showToast("Ikuti kotak 🎯 Langkah di atas untuk memulai!");
     };
@@ -1401,13 +1420,13 @@
           <div class="et-cta-wrap">
             <div class="et-brass-rail"></div>
             <button class="et-call-btn" id="btnBukaLapak" ${tutup || !state.etalase.length ? "disabled" : ""}>
-              ${tutup ? "🌙 ETALASE TUTUP (21:00 WIB)" : "📣 PANGGIL PELANGGAN (+25 mnt)"}
+              ${tutup ? `🌙 ETALASE TUTUP (${E.formatJam(E.jamTutupMaks(state))} WIB)` : "📣 PANGGIL PELANGGAN (+25 mnt)"}
             </button>
             <div class="et-ribbon">
               ${
                 tutup
-                  ? "Sudah malam! Pergi ke Kasir & Tidur untuk istirahat dan lanjut besok pukul 06:00 WIB."
-                  : "Panggil pelanggan untuk melihat barang! Gratis energi sebelum 21:00 WIB."
+                  ? "Sudah malam! Pergi ke Kasir & Tidur untuk evaluasi dan lanjut besok pukul 06:00 WIB."
+                  : `Panggil pelanggan untuk melihat barang! Gratis energi sebelum ${E.formatJam(E.jamTutupMaks(state))} WIB.`
               }
             </div>
           </div>
@@ -1547,47 +1566,165 @@
     $("btnTolakOffer").onclick = () => handleAfter(E.tolakTawaranPembeli(state, tw.id));
   }
 
-  // --- 4. Kasir, Evaluasi, Utang, Upgrade & Tidur ---
+  // --- 4. Kasir, Evaluasi Malam, Utang, Upgrade & Lanjut Hari ---
   function openKasirOverlay() {
-    const r = state.ringkasanHari;
-    const laba = r.pemasukan - r.pengeluaran;
+    const r = state.ringkasanHari || {};
+    const daftarTerjual = Array.isArray(r.daftarTerjual) ? r.daftarTerjual : [];
+    const totalMasuk = Number(r.pemasukan) || 0;
+    const biayaBeli = Number(r.biayaBeli) || 0;
+    const biayaRestorasi = Number(r.biayaRestorasi) || 0;
+    const cicilanDibayar = Number(r.cicilanDibayar) || 0;
+    const untungBersih = totalMasuk - biayaBeli - biayaRestorasi - cicilanDibayar;
+
+    const repLv = Math.max(1, Math.floor(state.reputasi / 15) + 1);
+    const stars = "⭐".repeat(Math.min(5, repLv));
+    const repGain = Number(r.repGain) || 0;
+
+    const sisaHari = E.sisaHariJatuhTempo(state);
+    const tercicil = state.cicilanPeriodeIni || 0;
+    const targetCicil = Math.min(state.utang, D.CONFIG.JUMLAH_CICILAN);
+    const denda = D.CONFIG.DENDA_UTANG || D.CONFIG.JUMLAH_CICILAN;
+    const butuhDarurat = state.uang < 35000 && state.stok.length === 0 && state.etalase.length === 0;
+    const jamBukaBesok = E.formatJam(D.CONFIG.JAM_BUKA_MENIT);
+
+    const soldHtml = daftarTerjual.length
+      ? daftarTerjual
+          .map((it) => {
+            const tpl = D.TEMPLATE_MAP[it.templateId];
+            const thumb = tpl ? Art.itemTransparentSvg(tpl) : `<span style="font-size:1.3rem">📦</span>`;
+            const untung = Number(it.untung) || 0;
+            return `
+              <div class="eval-sold-item">
+                <div class="eval-sold-left">
+                  <div class="eval-sold-thumb">${thumb}</div>
+                  <div style="min-width:0">
+                    <div class="eval-sold-name">${esc(it.nama)}</div>
+                    <div class="eval-sold-sub">Modal: ${formatShortRp(it.hargaBeli || 0)} → Untung:</div>
+                  </div>
+                </div>
+                <div class="eval-sold-right">
+                  <div class="eval-sold-price">${E.formatRp(it.hargaJual || 0)}</div>
+                  <div class="eval-sold-profit ${untung < 0 ? "neg" : ""}">${untung >= 0 ? "+" : ""}${E.formatRp(untung)}</div>
+                </div>
+              </div>`;
+          })
+          .join("")
+      : `<div class="muted" style="text-align:center;padding:12px 6px;font-size:0.8rem">Belum ada barang yang terjual hari ini. Besok coba berburu &amp; panggil pelanggan di Etalase!</div>`;
+
     const upCards = D.UPGRADES.map((u) => {
       const lvl = state.upgrades[u.id] || 0;
       const harga = E.hargaUpgrade(state, u.id);
       const max = lvl >= u.maks;
+      const iconSvg = (Art.UPGRADE_SVG && Art.UPGRADE_SVG[u.id]) || `<span style="font-size:1.8rem">${u.ikon}</span>`;
+      const btnLabel = max ? "Maksimum" : u.id === "lidah_emas" ? "[Buka Skill]" : "[Beli Upgrade]";
       return `
-        <div class="sub-card">
-          <div class="sub-head"><span class="sub-title-sm">${u.ikon} ${esc(u.nama)}</span><span class="muted">Lv.${lvl}/${u.maks}</span></div>
-          <div class="muted">${esc(u.ket)}</div>
-          <div class="btn-row"><button class="btn-sm primary" data-up="${u.id}" ${max || state.uang < harga ? "disabled" : ""}>${max ? "Maksimum" : `Beli (${formatShortRp(harga)})`}</button></div>
+        <div class="eval-up-card">
+          <div class="eval-up-top">
+            <div class="eval-up-ico">${iconSvg}</div>
+            <div style="min-width:0">
+              <div class="eval-up-title">${esc(u.nama)} <span class="muted" style="font-weight:700">(Lv.${lvl}/${u.maks})</span></div>
+              <div class="eval-up-desc">${esc(u.ket)}</div>
+            </div>
+          </div>
+          <div class="eval-up-cost">Biaya: <b>${max ? "LUNAS" : E.formatRp(harga)}</b></div>
+          <button class="eval-buy-btn" data-up="${u.id}" ${max || state.uang < harga ? "disabled" : ""}>${btnLabel}</button>
         </div>`;
     }).join("");
 
-    showOverlay(`
-      <div class="comic-card card-wide">
-        <div class="comic-head">
-          <h3>📒 Kasir, Evaluasi & Istirahat (Hari #${state.hari})</h3>
-          <button class="btn-sm" id="btnCloseOverlay">Tutup</button>
-        </div>
-        <div class="comic-body">
-          <div class="stat-row"><span>Dibeli / Terjual</span><b>${r.dibeli} / ${r.terjual}</b></div>
-          <div class="stat-row"><span>Pemasukan</span><b style="color:var(--ok)">+${E.formatRp(r.pemasukan)}</b></div>
-          <div class="stat-row"><span>Pengeluaran</span><b style="color:var(--danger)">-${E.formatRp(r.pengeluaran)}</b></div>
-          <div class="stat-row"><span>Arus Kas Hari Ini</span><b>${laba >= 0 ? "+" : ""}${E.formatRp(laba)}</b></div>
+    const defaultCicil = Math.max(10000, Math.min(state.uang, state.utang, Math.max(50000, targetCicil - tercicil)));
 
-          <h4 style="margin:14px 0 6px">🏦 Cicil Utang Warisan</h4>
-          <div class="custom-offer" style="margin-bottom:14px">
-            <input type="number" id="inputCicil" value="${Math.min(state.uang, state.utang, 250000)}" step="50000" min="10000" />
-            <button class="btn-sm primary" id="btnBayarUtang">Bayar Cicilan</button>
+    showOverlay(`
+      <div class="eval-scene">
+        <svg class="eval-lights-svg" viewBox="0 0 500 56" fill="none" aria-hidden="true">
+          <path d="M0 10 Q130 50 260 22 Q385 0 500 32" stroke="#2c241b" stroke-width="2.5"/>
+          <g fill="#fde047">
+            <circle cx="52" cy="24" r="6" opacity="0.28"/><circle cx="52" cy="24" r="3.5"/>
+            <circle cx="122" cy="36" r="7" opacity="0.3"/><circle cx="122" cy="36" r="3.8"/>
+            <circle cx="195" cy="32" r="6" opacity="0.28"/><circle cx="195" cy="32" r="3.5"/>
+            <circle cx="272" cy="20" r="7" opacity="0.3"/><circle cx="272" cy="20" r="3.8"/>
+            <circle cx="348" cy="14" r="6" opacity="0.28"/><circle cx="348" cy="14" r="3.5"/>
+            <circle cx="426" cy="20" r="7" opacity="0.3"/><circle cx="426" cy="20" r="3.8"/>
+          </g>
+        </svg>
+
+        <div class="eval-top-row">
+          <div class="eval-hanging-sign">
+            <h2 class="eval-sign-title">🌙 EVALUASI MALAM — AKHIR HARI ${state.hari}</h2>
+            <div class="eval-sign-sub">Pasar Loak Barang Antik Sidomulyo • Bersiap Menuju Hari ${state.hari + 1}</div>
+          </div>
+          <div class="eval-top-right">
+            <div class="eval-status-pill">
+              <span>Kas: <b style="color:var(--ok)">${E.formatRp(state.uang)}</b></span>
+              <span class="sep">|</span>
+              <span>Utang: <b style="color:var(--danger)">${E.formatRp(state.utang)}</b></span>
+              <span class="sep">|</span>
+              <span>Reputasi: ${stars} <span style="color:${repGain >= 0 ? "var(--ok)" : "var(--danger)"}">(${repGain >= 0 ? "+" : ""}${repGain} Rep)</span></span>
+            </div>
+            <button class="eval-back-btn" id="btnCloseOverlay" title="Kembali ke pasar">✕ Pasar</button>
+          </div>
+        </div>
+
+        <div class="eval-boards">
+          <div class="eval-wood-board">
+            <div class="eval-board-plaque">📊 LAPORAN PENJUALAN HARI ${state.hari}</div>
+            <div class="eval-paper">
+              <div class="eval-sec-lbl">Barang Terjual (${daftarTerjual.length}):</div>
+              <div class="eval-sold-list">${soldHtml}</div>
+
+              <div class="eval-summary-rows">
+                <div class="eval-sum-row"><span>Total Pendapatan:</span><span>${E.formatRp(totalMasuk)}</span></div>
+                ${biayaBeli > 0 ? `<div class="eval-sum-row"><span>Modal Beli Barang:</span><span style="color:var(--danger)">-${E.formatRp(biayaBeli)}</span></div>` : ""}
+                <div class="eval-sum-row"><span>Biaya Restorasi:</span><span style="color:var(--danger)">-${E.formatRp(biayaRestorasi)}</span></div>
+                <div class="eval-sum-row"><span>Cicilan Utang Warisan:</span><span style="color:var(--danger)">-${E.formatRp(cicilanDibayar)}</span></div>
+              </div>
+
+              <div class="eval-debt-box">
+                <div class="eval-debt-meta">
+                  🏦 Tenggat Utang: <b style="color:${sisaHari <= 2 ? "var(--danger)" : "inherit"}">${sisaHari} hari lagi</b> (tercicil <b>${formatShortRp(tercicil)}</b>/${formatShortRp(targetCicil)}; lewat ${D.CONFIG.INTERVAL_CICILAN} hari <b>+${formatShortRp(denda)}</b> • tunggakan ${state.gagalCicilan || 0}/${D.CONFIG.MAKS_GAGAL_CICILAN})
+                </div>
+                <div class="custom-offer">
+                  <input type="number" id="inputCicil" value="${defaultCicil}" step="50000" min="10000" />
+                  <button class="btn-sm primary" id="btnBayarUtang" ${state.uang <= 0 || state.utang <= 0 ? "disabled" : ""}>Bayar</button>
+                </div>
+                ${
+                  butuhDarurat
+                    ? `<button class="choice-btn" id="btnPinjamDarurat" style="padding:6px 10px;font-size:0.78rem">🪙 Pinjam Modal Darurat (+Rp150.000 Uang, +Rp200.000 Utang)</button>`
+                    : ""
+                }
+              </div>
+
+              <div class="eval-net-stamp ${untungBersih < 0 ? "neg" : ""}">
+                UNTUNG BERSIH HARI INI: ${untungBersih >= 0 ? "+" : ""}${E.formatRp(untungBersih)} ${untungBersih >= 0 ? "🎉" : "⚠️"}
+              </div>
+              <div class="eval-energy-note">
+                ⚡ Energi dipulihkan: ${E.energiMaks(state)}/${E.energiMaks(state)} untuk besok pagi!
+                ${state.sore.tawaranPending.length ? `<div style="color:var(--danger);margin-top:3px">⚠️ Masih ada ${state.sore.tawaranPending.length} tawaran pembeli belum dijawab di Etalase!</div>` : ""}
+              </div>
+            </div>
           </div>
 
-          <h4 style="margin:10px 0 8px">⬆️ Upgrade Lapak & Alat</h4>
-          <div class="grid-2" style="margin-bottom:14px">${upCards}</div>
-
-          ${state.sore.tawaranPending.length ? `<div class="alert danger">⚠️ Masih ada ${state.sore.tawaranPending.length} tawaran pembeli di Etalase!</div>` : ""}
-          <button class="choice-btn primary" id="btnLanjutHari">🌙 Tidur & Lanjut ke Hari #${state.hari + 1}</button>
+          <div class="eval-wood-board">
+            <div class="eval-board-plaque">🛠️ REKOMENDASI UPGRADE &amp; FITUR</div>
+            <div class="eval-up-sheet">
+              <div class="eval-up-caption">Tingkatkan Lapak &amp; Skill untuk Hari ${state.hari + 1}</div>
+              <div class="eval-up-grid">${upCards}</div>
+            </div>
+          </div>
         </div>
-      </div>`);
+
+        <div class="eval-footer">
+          <div class="eval-target-pill">
+            🎯 Target Hari ${state.hari + 1}: Berburu Barang di Pasar Subuh (${jamBukaBesok} WIB) • Tenggat Utang ${sisaHari} Hari
+          </div>
+          <button class="eval-next-btn" id="btnLanjutHari">
+            <span>
+              <span class="eval-next-main">LANJUT KE HARI ${state.hari + 1}</span>
+              <span class="eval-next-sub">(Mulai Pagi ${jamBukaBesok} WIB)</span>
+            </span>
+            <span class="eval-next-arrow">➡</span>
+          </button>
+        </div>
+      </div>`, "eval");
 
     $("btnCloseOverlay").onclick = closeOverlay;
     $("btnBayarUtang").onclick = () => {
@@ -1597,6 +1734,15 @@
       render();
       if (!state.statusAkhir) openKasirOverlay();
     };
+    if ($("btnPinjamDarurat")) {
+      $("btnPinjamDarurat").onclick = () => {
+        const res = E.pinjamDarurat(state);
+        showToast(res.pesan);
+        E.saveGame(state);
+        render();
+        openKasirOverlay();
+      };
+    }
     $("overlay").querySelectorAll("[data-up]").forEach((b) => {
       b.onclick = () => {
         const res = E.beliUpgrade(state, b.dataset.up);
@@ -1717,7 +1863,7 @@
     };
   }
 
-  // --- 6. Menu Utama & 3 Slot Save ---
+  // --- 6. Login/Register Database, Menu Utama & 3 Slot Save ---
   function formatSavedAt(ts) {
     if (!ts) return "";
     const d = new Date(ts);
@@ -1735,17 +1881,116 @@
     render();
     showToast(isNew ? `Memulai permainan baru di Slot ${slotNum}!` : `Slot ${slotNum} dimuat (Hari #${state.hari}).`);
     if (isNew) {
-      try {
-        if (!localStorage.getItem(TUTORIAL_KEY)) openTutorialOverlay(0);
-      } catch (_) {}
+      const sudahTut = DB?.isAuthenticated()
+        ? !!DB.getUser()?.tutorial_done
+        : (() => { try { return !!localStorage.getItem(TUTORIAL_KEY); } catch (_) { return false; } })();
+      if (!sudahTut) openTutorialOverlay(0);
     }
   }
 
+  function openAuthOverlay(tab = "login") {
+    const snap = DB.getSnapshot();
+    const isReg = tab === "register";
+
+    const statusBanner = snap.dbOnline
+      ? `<div class="db-banner">🗄️ <b>Database MySQL Aktif:</b> Masuk atau daftar akun agar save game tersimpan di database untuk akunmu sendiri.</div>`
+      : `<div class="db-banner offline">⚠️ <b>Database MySQL Belum Terhubung:</b><br>${esc(snap.dbMessage || "Jalankan Apache & MySQL di XAMPP lalu buka http://localhost/Simulator_Pasar_Loak/")}<div style="margin-top:6px"><button class="btn-sm primary" id="btnRecheckDb" type="button">🔄 Cek Ulang Koneksi DB</button></div></div>`;
+
+    showOverlay(`
+      <div class="comic-card menu-card">
+        <div class="comic-head centered">
+          <span class="sub-title">AKUN PEMAIN &amp; DATABASE</span>
+          <h2>🏺 SIMULATOR PASAR LOAK</h2>
+        </div>
+        <div class="comic-body">
+          ${statusBanner}
+          <div class="auth-tabs">
+            <button type="button" class="auth-tab ${!isReg ? "active" : ""}" id="tabLogin" ${!snap.dbOnline ? "disabled" : ""}>🔑 Masuk Akun</button>
+            <button type="button" class="auth-tab ${isReg ? "active" : ""}" id="tabRegister" ${!snap.dbOnline ? "disabled" : ""}>✨ Daftar Baru</button>
+          </div>
+
+          <form class="auth-form" id="authForm">
+            <div class="auth-field">
+              <label for="inpUser">Username</label>
+              <input class="auth-input" id="inpUser" type="text" maxlength="30" placeholder="contoh: budi_antik" autocomplete="username" ${!snap.dbOnline ? "disabled" : ""} required />
+            </div>
+            ${
+              isReg
+                ? `<div class="auth-field">
+                    <label for="inpNama">Nama Panggilan / Nama Lapak (opsional)</label>
+                    <input class="auth-input" id="inpNama" type="text" maxlength="80" placeholder="contoh: Lapak Pak Budi" ${!snap.dbOnline ? "disabled" : ""} />
+                  </div>`
+                : ""
+            }
+            <div class="auth-field">
+              <label for="inpPass">Password</label>
+              <input class="auth-input" id="inpPass" type="password" minlength="4" placeholder="Minimal 4 karakter" autocomplete="${isReg ? "new-password" : "current-password"}" ${!snap.dbOnline ? "disabled" : ""} required />
+            </div>
+            <button type="submit" class="choice-btn primary" id="btnAuthSubmit" ${!snap.dbOnline ? "disabled" : ""}>
+              ${isReg ? "✨ Buat Akun & Masuk" : "🔑 Masuk ke Database"}
+            </button>
+          </form>
+
+          <hr style="border:none;border-top:1.5px dashed #d8cab0;margin:12px 0" />
+          <button type="button" class="choice-btn" id="btnPlayGuest">
+            💻 Main Mode Tamu (Simpan di Browser)
+            <span class="choice-sub">Tanpa login — data disimpan lokal di perangkat ini</span>
+          </button>
+        </div>
+      </div>`, "auth");
+
+    $("tabLogin").onclick = () => openAuthOverlay("login");
+    $("tabRegister").onclick = () => openAuthOverlay("register");
+    $("btnPlayGuest").onclick = () => openMainMenuOverlay();
+
+    if ($("btnRecheckDb")) {
+      $("btnRecheckDb").onclick = async () => {
+        $("btnRecheckDb").disabled = true;
+        $("btnRecheckDb").textContent = "⏳ Mengecek...";
+        const next = await DB.checkStatus();
+        showToast(next.dbOnline ? "Database MySQL terhubung!" : next.dbMessage);
+        if (next.dbOnline && next.user) openMainMenuOverlay();
+        else openAuthOverlay(tab);
+      };
+    }
+
+    $("authForm").onsubmit = async (e) => {
+      e.preventDefault();
+      if (!snap.dbOnline) return;
+      const username = $("inpUser").value.trim();
+      const password = $("inpPass").value;
+      const nama_lengkap = $("inpNama") ? $("inpNama").value.trim() : "";
+      const btn = $("btnAuthSubmit");
+      btn.disabled = true;
+      btn.textContent = "⏳ Memproses...";
+
+      const res = isReg
+        ? await DB.register({ username, nama_lengkap, password })
+        : await DB.login({ username, password });
+
+      if (res?.ok) {
+        showToast(res.pesan || "Berhasil masuk!");
+        renderTopBar();
+        openMainMenuOverlay();
+      } else {
+        showToast(res?.pesan || "Gagal memproses akun.");
+        btn.disabled = false;
+        btn.textContent = isReg ? "✨ Buat Akun & Masuk" : "🔑 Masuk ke Database";
+      }
+    };
+  }
+
   function openMainMenuOverlay() {
+    const isAuth = DB.isAuthenticated();
+    const user = DB.getUser();
     const slots = E.getSlotList();
     const lastSlot = E.getLastSlot();
     const lastInfo = lastSlot ? slots.find((s) => s.slot === lastSlot)?.summary : null;
     const anySaved = slots.some((s) => !s.empty);
+
+    const accBanner = isAuth
+      ? `<div class="db-banner">👤 Login sebagai <b>@${esc(user.username)}</b>${user.nama_lengkap && user.nama_lengkap !== user.username ? ` (${esc(user.nama_lengkap)})` : ""}<br><span style="font-weight:600">☁️ Save game tersimpan otomatis ke Database MySQL.</span></div>`
+      : `<div class="db-banner offline">💻 <b>Mode Tamu (Browser Lokal):</b> Login ke akun database agar save tersimpan per user di MySQL.</div>`;
 
     showOverlay(`
       <div class="comic-card menu-card">
@@ -1759,6 +2004,7 @@
             <b>Pasar Barang Antik Sidomulyo</b>
             <p>Berburu, inspeksi, restorasi, dan lunasi utang warisan!</p>
           </div>
+          ${accBanner}
           <div class="choice-stack">
             <button class="choice-btn primary" id="btnMenuContinue" ${!lastInfo ? "disabled" : ""}>
               ▶ Lanjutkan Game
@@ -1769,35 +2015,72 @@
               }</span>
             </button>
             <button class="choice-btn" id="btnMenuLoad">
-              📂 Load Save (3 Slot)
+              📂 Load Save (3 Slot ${isAuth ? "Database" : "Lokal"})
               <span class="choice-sub">${anySaved ? "Pilih atau hapus salah satu dari 3 slot" : "Semua slot masih kosong"}</span>
             </button>
             <button class="choice-btn" id="btnMenuNew">
               ✨ Mulai Game Baru
               <span class="choice-sub">Pilih slot untuk memulai dari Hari #1</span>
             </button>
+            ${
+              isAuth
+                ? `<button class="choice-btn danger" id="btnMenuLogout">🚪 Ganti Akun / Logout (@${esc(user.username)})</button>`
+                : `<button class="choice-btn" id="btnMenuLogin">🔑 Login / Daftar Akun Database</button>`
+            }
           </div>
         </div>
       </div>`, "menu");
 
     if ($("btnMenuContinue")) {
-      $("btnMenuContinue").onclick = () => {
+      $("btnMenuContinue").onclick = async () => {
         if (!lastSlot) return;
-        const loaded = E.loadSlot(lastSlot);
-        if (loaded) enterGame(loaded, { isNew: false, slotNum: lastSlot });
+        if (isAuth) {
+          $("btnMenuContinue").disabled = true;
+          const res = await DB.loadSlot(lastSlot);
+          if (res.ok) enterGame(res.state, { isNew: false, slotNum: lastSlot });
+          else {
+            showToast(res.pesan);
+            openMainMenuOverlay();
+          }
+        } else {
+          const loaded = E.loadSlot(lastSlot);
+          if (loaded) enterGame(loaded, { isNew: false, slotNum: lastSlot });
+        }
       };
     }
     $("btnMenuLoad").onclick = () => openSlotsOverlay({ mode: "load", fromMenu: true });
     $("btnMenuNew").onclick = () => openSlotsOverlay({ mode: "new", fromMenu: true });
+    if ($("btnMenuLogout")) {
+      $("btnMenuLogout").onclick = async () => {
+        await DB.logout();
+        renderTopBar();
+        showToast("Berhasil keluar dari akun.");
+        openAuthOverlay("login");
+      };
+    }
+    if ($("btnMenuLogin")) {
+      $("btnMenuLogin").onclick = async () => {
+        await DB.checkStatus();
+        openAuthOverlay("login");
+      };
+    }
   }
 
   function openSlotsOverlay({ mode = "load", fromMenu = false } = {}) {
+    const isAuth = DB.isAuthenticated();
+    const user = DB.getUser();
     const slots = E.getSlotList();
     const curSlot = E.getActiveSlot();
+    const storageTag = isAuth ? `☁️ DB @${user.username}` : "💻 Lokal";
     const title =
-      mode === "new" ? "✨ Pilih Slot Game Baru"
-      : mode === "save" ? "💾 Save / Load (3 Slot)"
-      : "📂 Load Save (3 Slot)";
+      mode === "new" ? `✨ Pilih Slot Baru (${storageTag})`
+      : mode === "save" ? `💾 Save / Load (${storageTag})`
+      : `📂 Load Save (${storageTag})`;
+
+    const canImportLocal =
+      isAuth &&
+      slots.every((s) => s.empty) &&
+      E.getLocalSlotList().some((s) => !s.empty);
 
     const cards = slots
       .map((s) => {
@@ -1847,10 +2130,11 @@
     showOverlay(`
       <div class="comic-card card-md">
         <div class="comic-head">
-          <h3>${title}</h3>
+          <h3>${esc(title)}</h3>
           <button class="btn-sm" id="btnSlotsBack">${fromMenu ? "← Kembali" : "Tutup"}</button>
         </div>
         <div class="comic-body">
+          ${canImportLocal ? `<button class="choice-btn primary" id="btnImportLocal" style="margin-bottom:10px">📥 Impor Save Browser Lokal ke Akun @${esc(user.username)}</button>` : ""}
           <div class="slot-list">${cards}</div>
           ${!fromMenu ? `<button class="choice-btn" id="btnGoMainMenu" style="margin-top:12px">🏠 Kembali ke Menu Utama</button>` : ""}
         </div>
@@ -1858,17 +2142,44 @@
 
     $("btnSlotsBack").onclick = () => (fromMenu ? openMainMenuOverlay() : closeOverlay());
     if ($("btnGoMainMenu")) {
-      $("btnGoMainMenu").onclick = () => {
-        E.saveGame(state);
+      $("btnGoMainMenu").onclick = async () => {
+        await E.saveGame(state, curSlot, { immediate: true });
         openMainMenuOverlay();
       };
     }
 
+    if ($("btnImportLocal")) {
+      $("btnImportLocal").onclick = async () => {
+        $("btnImportLocal").disabled = true;
+        $("btnImportLocal").textContent = "⏳ Mengimpor ke Database...";
+        let count = 0;
+        for (let i = 1; i <= 3; i++) {
+          const loc = E.readLocalSlot(i);
+          if (loc) {
+            await DB.queueSaveSlot(i, loc, { immediate: true });
+            count++;
+          }
+        }
+        showToast(`${count} slot berhasil diimpor ke database!`);
+        openSlotsOverlay({ mode, fromMenu });
+      };
+    }
+
     $("overlay").querySelectorAll("[data-slot-load]").forEach((b) => {
-      b.onclick = () => {
+      b.onclick = async () => {
         const num = Number(b.dataset.slotLoad);
-        const loaded = E.loadSlot(num);
-        if (loaded) enterGame(loaded, { isNew: false, slotNum: num });
+        b.disabled = true;
+        if (isAuth) {
+          const res = await DB.loadSlot(num);
+          if (res.ok) enterGame(res.state, { isNew: false, slotNum: num });
+          else {
+            showToast(res.pesan);
+            b.disabled = false;
+          }
+        } else {
+          const loaded = E.loadSlot(num);
+          if (loaded) enterGame(loaded, { isNew: false, slotNum: num });
+        }
       };
     });
     $("overlay").querySelectorAll("[data-slot-new]").forEach((b) => {
@@ -1886,22 +2197,24 @@
       };
     });
     $("overlay").querySelectorAll("[data-slot-save]").forEach((b) => {
-      b.onclick = () => {
+      b.onclick = async () => {
         const num = Number(b.dataset.slotSave);
         const target = slots.find((x) => x.slot === num);
         if (target && !target.empty && num !== curSlot) {
           if (!confirm(`Timpa save lama di Slot ${num}?`)) return;
         }
-        E.saveGame(state, num);
-        showToast(`Permainan disimpan ke Slot ${num}!`);
+        b.disabled = true;
+        await E.saveGame(state, num, { immediate: true });
+        showToast(isAuth ? `Tersimpan ke Database MySQL (Slot ${num})!` : `Tersimpan di browser (Slot ${num})!`);
         openSlotsOverlay({ mode: "save", fromMenu: false });
       };
     });
     $("overlay").querySelectorAll("[data-slot-del]").forEach((b) => {
-      b.onclick = () => {
+      b.onclick = async () => {
         const num = Number(b.dataset.slotDel);
         if (confirm(`Hapus permanen save di Slot ${num}?`)) {
-          E.deleteSlot(num);
+          b.disabled = true;
+          await E.deleteSlot(num);
           showToast(`Slot ${num} dihapus.`);
           openSlotsOverlay({ mode, fromMenu });
         }
@@ -1909,9 +2222,13 @@
     });
   }
 
+  DB.onChange(() => {
+    renderTopBar();
+  });
+
   $("btnHelp").onclick = () => openTutorialOverlay(0);
-  $("btnSlots").onclick = () => {
-    E.saveGame(state);
+  $("btnSlots").onclick = async () => {
+    await E.saveGame(state, E.getActiveSlot(), { immediate: true });
     openSlotsOverlay({ mode: "save", fromMenu: false });
   };
   $("btnTren").onclick = openTrenOverlay;
@@ -1932,5 +2249,15 @@
   };
 
   render();
-  openMainMenuOverlay();
+
+  // Cek koneksi database & sesi login saat pertama kali dibuka
+  (async () => {
+    const snap = await DB.checkStatus();
+    renderTopBar();
+    if (snap.dbOnline && snap.user) {
+      openMainMenuOverlay();
+    } else {
+      openAuthOverlay("login");
+    }
+  })();
 })();

@@ -16,12 +16,15 @@ window.Loak.DATA = (() => {
     ENERGI_AWAL: 8,
     KAPASITAS_STOK_AWAL: 8,
     KAPASITAS_ETALASE_AWAL: 4,
-    INTERVAL_CICILAN: 7, // Setiap 7 hari
-    JUMLAH_CICILAN: 500000,
-    MAKS_GAGAL_CICILAN: 3,
+    INTERVAL_CICILAN: 7, // Batas waktu 7 hari untuk mencicil
+    JUMLAH_CICILAN: 500000, // Minimal cicilan per 7 hari agar bebas denda/bunga
+    DENDA_UTANG: 500000, // Tambahan utang (+Rp500rb) jika lewat 7 hari belum mencicil
+    MAKS_GAGAL_CICILAN: 5, // Bangkrut jika menunggak >7 hari sebanyak 5 kali
     PITY_PER_HARI: 0.15,
     JAM_BUKA_MENIT: 6 * 60,   // 06:00 WIB
     JAM_TUTUP_MENIT: 21 * 60, // 21:00 WIB (pasar & etalase otomatis tutup)
+    ADSENSE_CLIENT: "ca-pub-4626501946259699",
+    ADSENSE_SLOT_ID: "",      // Opsional: isi 10 digit Ad Unit Slot ID dari dashboard AdSense
   };
 
   const KATEGORI = {
@@ -295,13 +298,15 @@ window.Loak.DATA = (() => {
     },
   ];
 
-  // Upgrade yang bisa dibeli saat fase Malam
+  // Upgrade yang bisa dibeli saat Evaluasi Malam
   const UPGRADES = [
-    { id: "energi",   nama: "Kopi & Istirahat", ikon: "⚡", maks: 4, hargaDasar: 150000, ket: "+2 Energi Maksimum per hari." },
-    { id: "etalase",  nama: "Rak Etalase Baru", ikon: "🗄️", maks: 4, hargaDasar: 200000, ket: "+2 Slot Etalase pajangan." },
-    { id: "stok",     nama: "Gudang Mini",      ikon: "📦", maks: 4, hargaDasar: 180000, ket: "+4 Kapasitas Stok gudang." },
-    { id: "inspeksi", nama: "Lensa Presisi",    ikon: "🔬", maks: 3, hargaDasar: 250000, ket: "+10% peluang mengungkap atribut tersembunyi." },
-    { id: "bengkel",  nama: "Meja Bengkel",     ikon: "🛠️", maks: 3, hargaDasar: 250000, ket: "-15% risiko gagal restorasi." },
+    { id: "etalase",     nama: "Meja Lipat Tambahan", ikon: "🪑", maks: 4, hargaDasar: 150000, ket: "+2 Slot Etalase Baru (Pajang lebih banyak)." },
+    { id: "lampu_tenda", nama: "Lampu Badai / Tenda", ikon: "🏮", maks: 2, hargaDasar: 90000,  ket: "Buka Lebih Malam (+1 Jam Jaga Lapak)." },
+    { id: "bengkel",     nama: "Mesin Poles Karat",   ikon: "⚙️", maks: 3, hargaDasar: 250000, ket: "Zona hijau restorasi lebih lebar & aman." },
+    { id: "lidah_emas",  nama: "Skill: Lidah Emas",   ikon: "🗣️", maks: 3, hargaDasar: 120000, ket: "+8 Skill Menawar & harga penjual lebih lunak." },
+    { id: "energi",      nama: "Kopi & Istirahat",    ikon: "⚡", maks: 4, hargaDasar: 150000, ket: "+2 Energi Maksimum setiap pagi." },
+    { id: "stok",        nama: "Gudang Mini",         ikon: "📦", maks: 4, hargaDasar: 180000, ket: "+4 Kapasitas Stok gudang." },
+    { id: "inspeksi",    nama: "Lensa Presisi",       ikon: "🔬", maks: 3, hargaDasar: 250000, ket: "+10% peluang mengungkap atribut tersembunyi." },
   ];
 
   // Event harian acak

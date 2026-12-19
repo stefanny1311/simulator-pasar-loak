@@ -2,8 +2,15 @@
 <html lang="id">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#3b2c1e" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="manifest.json" />
   <title>Simulator Pasar Loak — Sidomulyo</title>
+  <meta name="google-adsense-account" content="ca-pub-4626501946259699" />
+  <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-4626501946259699" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -52,16 +59,28 @@
       <!-- Bar 5 Fase Waktu Mengambang di Bawah -->
       <nav class="phase-dock" id="phaseDock"></nav>
     </main>
+
+    <!-- Bar Iklan Google AdSense (di luar kanvas agar tidak mengganggu kontrol game) -->
+    <aside class="ad-bar" id="adBar" aria-label="Area Iklan">
+      <span class="ad-tag">IKLAN</span>
+      <div class="ad-slot-wrap">
+        <div class="ad-placeholder" id="adPlaceholder">Ruang Iklan Google AdSense (pub-4626501946259699)</div>
+        <div class="ad-slot-host" id="adSlotHost"></div>
+      </div>
+      <button class="ad-close" id="btnCloseAdBar" title="Sembunyikan bar iklan">✕</button>
+    </aside>
   </div>
 
   <!-- Toast Notifikasi -->
   <div class="toast" id="toast"></div>
 
-  <!-- Script: Data -> Art -> Engine -> World -> UI -->
+  <!-- Script: Data -> Art -> Engine -> DB -> World -> UI -->
   <script src="js/data.js"></script>
   <script src="js/art.js"></script>
   <script src="js/engine.js"></script>
+  <script src="js/db.js"></script>
   <script src="js/world.js"></script>
   <script src="js/ui.js"></script>
+  <script src="js/ads.js"></script>
 </body>
 </html>

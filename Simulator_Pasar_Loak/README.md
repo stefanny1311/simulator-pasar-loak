@@ -3,8 +3,11 @@
 Implementasi **logika game yang rapi dan siap dimainkan** berdasarkan dokumen konsep *Simulator Pasar Loak*. Dibuat dengan HTML, CSS, dan JavaScript murni tanpa build step sehingga langsung bisa dijalankan di browser maupun XAMPP.
 
 ## Cara Menjalankan
-1. **Langsung klik ganda** `index.html` di folder ini, **atau**
-2. Jalankan lewat XAMPP Apache di `http://localhost/Simulator_Pasar_Loak/`.
+1. **Mode Database Multi-User (Disarankan)**:
+   - Buka **XAMPP Control Panel** lalu klik **Start** pada **Apache** dan **MySQL**.
+   - Buka `http://localhost/Simulator_Pasar_Loak/` di browser.
+   - Database `db_simulator_pasar_loak` beserta tabel `users` dan `game_saves` akan **dibuat otomatis** oleh `api/config.php` (atau bisa juga diimpor manual dari `database.sql` di `http://localhost/phpmyadmin`).
+2. **Mode Tamu / Offline**: Klik ganda `index.html` untuk bermain dengan penyimpanan lokal browser (`localStorage`).
 
 ## Struktur Kode (Mudah Dikembangkan)
 Logika dipisah menjadi 3 lapisan sesuai rekomendasi dokumen:
