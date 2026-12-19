@@ -1,0 +1,982 @@
+/**
+ * SIMULATOR PASAR LOAK - DUNIA 2.5D SIDE-SCROLLING (world.js)
+ * ------------------------------------------------------------------
+ * Jalan pasar loak ilustrasi penuh layar (bergaya ligne-claire hangat)
+ * di mana pemain bisa berjalan bebas ke kiri/kanan & sedikit maju/mundur
+ * dengan WASD, tombol panah, klik/tap, atau D-pad, lalu menekan [E]
+ * di depan tiap lapak untuk berinteraksi.
+ */
+window.Loak = window.Loak || {};
+
+window.Loak.World = (() => {
+  const WORLD_W = 2640;
+
+  const STATIONS = [
+    { id: "pasar_subuh",   type: "sumber",  label: "Pasar Subuh",    sub: "Berburu (⚡1)",   x: 260,  tarp: "#3b6e8c", stripe: "#f5ebd6", icon: "🌅", npcStyle: "seller" },
+    { id: "garage_sale",   type: "sumber",  label: "Garage Sale",    sub: "Berburu (⚡1)",   x: 640,  tarp: "#b85d3b", stripe: "#f9edd7", icon: "🏡", npcStyle: "woman" },
+    { id: "gudang_pailit", type: "sumber",  label: "Gudang Pailit",  sub: "Kotak Misteri",   x: 1020, tarp: "#6d5b4b", stripe: "#e6dcc5", icon: "📦", npcStyle: "seller" },
+    { id: "etalase",       type: "etalase", label: "Etalase Kamu",   sub: "Pajang & Jual",   x: 1400, tarp: "#2f6653", stripe: "#f2d096", icon: "🏪", npcStyle: null },
+    { id: "bengkel",       type: "bengkel", label: "Meja Bengkel",   sub: "Restorasi & Stok",x: 1780, tarp: "#8a5a32", stripe: "#f1dfc2", icon: "🔧", npcStyle: null },
+    { id: "pengepul",      type: "sumber",  label: "Pengepul Darto", sub: "Tiket Rp25rb",    x: 2140, tarp: "#3d5575", stripe: "#e6eff5", icon: "🚚", npcStyle: "collector" },
+    { id: "kasir",         type: "kasir",   label: "Kasir & Tidur",  sub: "Evaluasi & Utang",x: 2440, tarp: "#5a4e69", stripe: "#f4ece4", icon: "📒", npcStyle: null },
+  ];
+
+  // Filter cahaya lembut sesuai 5 fase waktu
+  const TIME_TINTS = {
+    subuh: "rgba(92, 118, 172, 0.22)",
+    pagi:  "rgba(255, 224, 168, 0.08)",
+    siang: "rgba(255, 248, 220, 0.02)",
+    sore:  "rgba(235, 138, 62, 0.18)",
+    malam: "rgba(24, 34, 68, 0.42)",
+  };
+
+  function create(canvas, { getState, isPaused, onInteract, onTick }) {
+    const ctx = canvas.getContext("2d");
+
+    // Muat gambar latar belakang pasar + cache offscreen (normal + mirror) agar sambungan tidak nge-glitch
+    const bgImg = new Image();
+    bgImg.src = "assets/market_bg.jpg";
+    let bgLoaded = false;
+    let bgPatternCanvas = null;
+    let bgPairW = 0;
+
+    function rebuildBgCache() {
+      if (!bgLoaded || !bgImg.naturalWidth || !viewH) return;
+      // Potong 2px tepi kiri/kanan JPEG agar tidak ada garis tipis di sambungan
+      const trim = 2;
+      const srcW = Math.max(1, bgImg.naturalWidth - trim * 2);
+      const srcH = bgImg.naturalHeight;
+      const tileH = Math.max(1, Math.round(viewH));
+      const tileW = Math.max(1, Math.round((srcW / srcH) * tileH));
+      bgPairW = tileW * 2;
+
+      const off = document.createElement("canvas");
+      off.width = bgPairW;
+      off.height = tileH;
+      const octx = off.getContext("2d");
+      octx.imageSmoothingEnabled = true;
+      octx.imageSmoothingQuality = "high";
+
+      // Tile kiri (normal)
+      octx.drawImage(bgImg, trim, 0, srcW, srcH, 0, 0, tileW, tileH);
+      // Tile kanan (mirror mulus, tepi kanan bertemu tepi kanan pada piksel bulat yang sama)
+      octx.save();
+      octx.translate(bgPairW, 0);
+      octx.scale(-1, 1);
+      octx.drawImage(bgImg, trim, 0, srcW, srcH, 0, 0, tileW, tileH);
+      octx.restore();
+
+      bgPatternCanvas = off;
+    }
+
+    bgImg.onload = () => {
+      bgLoaded = true;
+      rebuildBgCache();
+    };
+
+    let viewW = window.innerWidth;
+    let viewH = window.innerHeight - 48;
+
+    const player = {
+      x: 420,
+      normY: 0.45, // 0 = pinggir lapak (belakang), 1 = depan jalan
+      speedX: 310,
+      speedY: 1.05,
+      facing: 1,   // 1 = kanan, -1 = kiri
+      moving: false,
+      stepPhase: 0,
+      target: null,         // { x, normY }
+      pendingStation: null, // station yang akan dibuka begitu sampai
+    };
+
+    let camX = 0;
+    let nearestStation = null;
+    let time = 0;
+    let lastTs = performance.now();
+
+    const keys = {};
+    const dpad = { up: false, down: false, left: false, right: false };
+
+    // Partikel debu langkah kaki
+    const dusts = [];
+
+    // Partikel hujan
+    const raindrops = Array.from({ length: 85 }, () => ({
+      x: Math.random() * 1600,
+      y: Math.random() * 900,
+      len: 12 + Math.random() * 12,
+      speed: 440 + Math.random() * 200,
+    }));
+
+    // NPC pembeli/pejalan kaki dengan status ekonomi (kaya / menengah / miskin)
+    const STATUS_PALETTES = {
+      kaya:     { shirt: "#6f4518", pants: "#1f1d1a", hat: "#1b1917", skin: "#d9a066", isPeci: true },
+      menengah: { shirt: "#3d5a80", pants: "#2b2d42", hat: "#8d6338", skin: "#e0ac7c", isCap: true },
+      miskin:   { shirt: "#8d8274", pants: "#57534e", hat: "#a89f91", skin: "#c68642", isCap: true },
+    };
+    const STATUS_LIST = ["miskin", "menengah", "kaya", "menengah", "miskin", "menengah"];
+
+    let walkers = [];
+    function spawnAmbientWalkers() {
+      walkers = Array.from({ length: 6 }, (_, i) => {
+        const stId = STATUS_LIST[i % STATUS_LIST.length];
+        return {
+          x: 200 + i * 420,
+          normY: 0.15 + Math.random() * 0.7,
+          tx: 150 + Math.random() * (WORLD_W - 300),
+          speed: 45 + Math.random() * 35,
+          facing: Math.random() < 0.5 ? 1 : -1,
+          step: Math.random() * Math.PI * 2,
+          wait: Math.random() * 2,
+          mode: "wander",
+          bubble: "",
+          statusId: stId,
+          pal: { ...STATUS_PALETTES[stId], isKerudung: i % 3 === 1 && stId !== "kaya" },
+        };
+      });
+    }
+
+    function spawnShoppers(count, statuses = []) {
+      const etalase = STATIONS.find((s) => s.id === "etalase");
+      const bubbles = ["Bagus nih!", "Berapa, Mas?", "Unik sekali!", "Barang antik!", "Cek dulu..."];
+      const extra = Math.min(walkers.length, Math.max(2, count));
+      for (let i = 0; i < extra; i++) {
+        const w = walkers[i % walkers.length];
+        const stId = statuses[i] || w.statusId || "menengah";
+        w.statusId = stId;
+        w.pal = { ...STATUS_PALETTES[stId], isKerudung: i % 3 === 1 && stId !== "kaya" };
+        w.mode = "shop";
+        w.tx = etalase.x - 95 + Math.random() * 190;
+        w.normY = 0.12 + Math.random() * 0.35;
+        w.speed = 105 + Math.random() * 35;
+        w.wait = 6 + Math.random() * 4;
+        w.bubble = stId === "kaya" ? "Wah, koleksi!" : stId === "miskin" ? "Ada yang murah?" : bubbles[i % bubbles.length];
+      }
+    }
+
+    function resize() {
+      const rect = canvas.parentElement.getBoundingClientRect();
+      viewW = Math.max(320, rect.width);
+      viewH = Math.max(240, rect.height);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.round(viewW * dpr);
+      canvas.height = Math.round(viewH * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      rebuildBgCache();
+    }
+    resize();
+    window.addEventListener("resize", resize);
+
+    // Konversi koordinat Y walkable (pas di atas jalan tanah/paving market_bg.jpg)
+    const roadTop = () => viewH * 0.785;
+    const roadBot = () => viewH * 0.895;
+    const normToScreenY = (ny) => roadTop() + ny * (roadBot() - roadTop());
+    const depthScale = (ny) => (0.92 + ny * 0.22) * Math.max(0.72, Math.min(1.18, viewH / 600));
+
+    // Input Keyboard
+    window.addEventListener("keydown", (e) => {
+      const tag = document.activeElement?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      const k = e.key.toLowerCase();
+      if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright", " ", "e"].includes(k)) {
+        if (!isPaused()) e.preventDefault();
+      }
+      if ((k === "e" || k === " ") && !isPaused() && nearestStation) {
+        triggerInteract(nearestStation);
+        return;
+      }
+      keys[k] = true;
+      if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) {
+        player.target = null;
+        player.pendingStation = null;
+      }
+    });
+
+    window.addEventListener("keyup", (e) => {
+      keys[e.key.toLowerCase()] = false;
+    });
+
+    window.addEventListener("blur", () => {
+      Object.keys(keys).forEach((k) => (keys[k] = false));
+      dpad.up = dpad.down = dpad.left = dpad.right = false;
+    });
+
+    // Klik / Tap pada kanvas
+    canvas.addEventListener("pointerdown", (e) => {
+      if (isPaused()) return;
+      const rect = canvas.getBoundingClientRect();
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+      const wx = sx + camX;
+
+      // Cek klik pada papan/area stasiun (dari papan gantung hingga karpet depan lapak)
+      const clicked = STATIONS.find(
+        (s) => Math.abs(wx - s.x) < (s.id === "etalase" ? 132 : 105) && sy >= viewH * 0.30 && sy <= roadTop() + 26
+      );
+      if (clicked) {
+        walkToStation(clicked.id, true);
+        return;
+      }
+
+      // Klik pada jalan -> jalan ke sana
+      const ny = Math.max(0, Math.min(1, (sy - roadTop()) / (roadBot() - roadTop())));
+      player.target = { x: Math.max(70, Math.min(WORLD_W - 70, wx)), normY: ny };
+      player.pendingStation = null;
+    });
+
+    function walkToStation(stationId, autoOpen = false) {
+      const s = STATIONS.find((st) => st.id === stationId);
+      if (!s) return;
+      if (Math.abs(player.x - s.x) < 68 && player.normY < 0.55) {
+        if (autoOpen) triggerInteract(s);
+        return;
+      }
+      player.target = { x: s.x, normY: 0.22 };
+      player.pendingStation = autoOpen ? s : null;
+    }
+
+    function triggerInteract(station) {
+      player.target = null;
+      player.pendingStation = null;
+      Object.keys(keys).forEach((k) => (keys[k] = false));
+      onInteract(station);
+    }
+
+    function updatePlayer(dt) {
+      let mx = 0;
+      let my = 0;
+      if (keys["a"] || keys["arrowleft"] || dpad.left) mx -= 1;
+      if (keys["d"] || keys["arrowright"] || dpad.right) mx += 1;
+      if (keys["w"] || keys["arrowup"] || dpad.up) my -= 1;
+      if (keys["s"] || keys["arrowdown"] || dpad.down) my += 1;
+
+      let autoStepX = null;
+      let autoStepY = null;
+      if (mx === 0 && my === 0 && player.target) {
+        const dx = player.target.x - player.x;
+        const dy = player.target.normY - player.normY;
+        const maxSX = player.speedX * dt;
+        const maxSY = player.speedY * 0.85 * dt;
+        if (Math.abs(dx) <= maxSX + 2 && Math.abs(dy) <= maxSY + 0.02) {
+          player.x = player.target.x;
+          player.normY = player.target.normY;
+          const st = player.pendingStation;
+          player.target = null;
+          player.pendingStation = null;
+          if (st) triggerInteract(st);
+        } else {
+          // Batasi langkah agar tidak overshoot atau bergetar bolak-balik di titik tujuan
+          autoStepX = Math.sign(dx) * Math.min(Math.abs(dx), maxSX);
+          autoStepY = Math.sign(dy) * Math.min(Math.abs(dy), maxSY);
+          if (Math.abs(dx) > 1) mx = Math.sign(dx);
+          if (Math.abs(dy) > 0.005) my = Math.sign(dy);
+        }
+      }
+
+      if (mx !== 0 || my !== 0) {
+        const stepX = autoStepX !== null ? autoStepX : mx * player.speedX * dt;
+        const stepY = autoStepY !== null ? autoStepY : my * player.speedY * dt;
+        player.x = Math.max(60, Math.min(WORLD_W - 60, player.x + stepX));
+        player.normY = Math.max(0, Math.min(1, player.normY + stepY));
+        if (Math.abs(stepX) > 0.5) player.facing = Math.sign(stepX);
+        player.moving = true;
+        const prevSin = Math.sin(player.stepPhase);
+        player.stepPhase += dt * 11;
+        // Debu kecil tiap langkah
+        if (prevSin < 0 && Math.sin(player.stepPhase) >= 0 && dusts.length < 18) {
+          dusts.push({ x: player.x - player.facing * 8, normY: player.normY, life: 0.45, r: 4 + Math.random() * 3 });
+        }
+      } else {
+        player.moving = false;
+      }
+
+      // Kamera halus mengikuti pemain
+      const maxCam = Math.max(0, WORLD_W - viewW);
+      const targetCam = Math.max(0, Math.min(maxCam, player.x - viewW * 0.5));
+      camX += (targetCam - camX) * Math.min(1, dt * 7);
+
+      // Stasiun terdekat
+      nearestStation = null;
+      let best = 105;
+      for (const s of STATIONS) {
+        const d = Math.abs(player.x - s.x);
+        if (d < best && player.normY < 0.72) {
+          best = d;
+          nearestStation = s;
+        }
+      }
+    }
+
+    function updateWalkers(dt) {
+      for (const w of walkers) {
+        const dx = w.tx - w.x;
+        if (Math.abs(dx) < 10) {
+          w.wait -= dt;
+          if (w.wait <= 0) {
+            w.mode = "wander";
+            w.bubble = "";
+            w.speed = 45 + Math.random() * 35;
+            w.tx = 120 + Math.random() * (WORLD_W - 240);
+            w.normY = 0.12 + Math.random() * 0.72;
+            w.wait = 1.5 + Math.random() * 3;
+          }
+        } else {
+          w.facing = Math.sign(dx);
+          w.x += w.facing * w.speed * dt;
+          w.step += dt * (w.speed * 0.12);
+        }
+      }
+      for (let i = dusts.length - 1; i >= 0; i--) {
+        dusts[i].life -= dt;
+        dusts[i].r += dt * 7;
+        if (dusts[i].life <= 0) dusts.splice(i, 1);
+      }
+    }
+
+    // --- Helper Gambar Ligne-Claire ---
+    function drawBackground(renderCamX) {
+      // Langit / dasar hangat fallback
+      const grad = ctx.createLinearGradient(0, 0, 0, viewH);
+      grad.addColorStop(0, "#f5e3c3");
+      grad.addColorStop(0.55, "#e6cfa8");
+      grad.addColorStop(0.68, "#d7be96");
+      grad.addColorStop(1, "#c4a77d");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, viewW, viewH);
+
+      if (bgPatternCanvas && bgPairW > 0) {
+        // Gambar dari cache offscreen dengan koordinat piksel bulat agar sambungan tidak berkedip
+        const startX = -(renderCamX % bgPairW);
+        for (let dx = startX; dx < viewW; dx += bgPairW) {
+          ctx.drawImage(bgPatternCanvas, Math.floor(dx), 0, bgPairW, Math.ceil(viewH));
+        }
+      }
+
+      // Sedikit vignette lembut di tepi bawah agar pill navigasi terbaca jelas
+      const rg = ctx.createLinearGradient(0, viewH * 0.88, 0, viewH);
+      rg.addColorStop(0, "rgba(45, 32, 18, 0)");
+      rg.addColorStop(1, "rgba(45, 32, 18, 0.28)");
+      ctx.fillStyle = rg;
+      ctx.fillRect(0, viewH * 0.88, viewW, viewH * 0.12);
+    }
+
+    function drawStations(state, renderCamX) {
+      const D = window.Loak.DATA;
+      const curbY = Math.round(roadTop() - 4);
+      const signY = Math.round(viewH * 0.365);
+
+      for (const s of STATIONS) {
+        const sx = Math.round(s.x - renderCamX);
+        if (sx < -220 || sx > viewW + 220) continue;
+
+        const isNear = nearestStation?.id === s.id;
+
+        // Penanda tikar/karpet lembut di depan lapak pada jalan
+        ctx.fillStyle = isNear ? "rgba(242, 208, 150, 0.45)" : "rgba(251, 245, 232, 0.18)";
+        ctx.strokeStyle = isNear ? "#d97706" : "rgba(59, 44, 30, 0.28)";
+        ctx.lineWidth = isNear ? 2.5 : 1.2;
+        ctx.beginPath();
+        ctx.ellipse(sx, curbY + 12, isNear ? 58 : 44, isNear ? 12 : 9, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Khusus Etalase Kamu: lapak bambu & meja kayu bergaya ligne-claire dengan barang pajangan asli
+        if (s.id === "etalase") {
+          ctx.save();
+          const Art = window.Loak.Art;
+          const slots = state.etalase.slice(0, 6);
+          const stallW = 248;
+          const left = sx - stallW / 2;
+          const tableY = curbY - 62;
+          const roofY = signY + 46;
+          const poleH = curbY - roofY;
+
+          // Bayangan meja di tanah
+          ctx.fillStyle = "rgba(38, 25, 14, 0.28)";
+          ctx.beginPath();
+          ctx.ellipse(sx, curbY + 4, stallW * 0.54, 10, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Tirai/dinding belakang tipis agar barang pajangan sangat jelas & menutupi sambungan latar
+          ctx.fillStyle = "rgba(92, 62, 36, 0.58)";
+          ctx.strokeStyle = "#3b2c1e";
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.roundRect(left + 12, roofY + 18, stallW - 24, poleH - 18, 3);
+          ctx.fill();
+          ctx.stroke();
+
+          // Rak kayu gantung di dinding belakang
+          ctx.fillStyle = "#8d6338";
+          ctx.fillRect(left + 28, roofY + 56, stallW - 56, 7);
+          ctx.strokeRect(left + 28, roofY + 56, stallW - 56, 7);
+
+          // Tiang bambu kiri & kanan (beruas)
+          const drawBamboo = (bx) => {
+            ctx.fillStyle = "#c49a5c";
+            ctx.strokeStyle = "#3b2c1e";
+            ctx.lineWidth = 2;
+            ctx.fillRect(bx, roofY, 9, poleH + 2);
+            ctx.strokeRect(bx, roofY, 9, poleH + 2);
+            ctx.strokeStyle = "#6e4e26";
+            ctx.lineWidth = 1.5;
+            for (let ny = roofY + 26; ny < curbY - 12; ny += 30) {
+              ctx.beginPath();
+              ctx.moveTo(bx, ny);
+              ctx.lineTo(bx + 9, ny);
+              ctx.stroke();
+            }
+          };
+          drawBamboo(left + 6);
+          drawBamboo(left + stallW - 15);
+
+          // Badan meja kayu & peti di bawahnya
+          ctx.fillStyle = "#7c522d";
+          ctx.strokeStyle = "#3b2c1e";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.roundRect(left + 14, tableY + 8, stallW - 28, 54, 4);
+          ctx.fill();
+          ctx.stroke();
+
+          // Peti kayu kecil di bawah meja
+          ctx.fillStyle = "#a67b4b";
+          ctx.fillRect(left + 28, tableY + 34, 52, 26);
+          ctx.strokeRect(left + 28, tableY + 34, 52, 26);
+          ctx.fillRect(left + 88, tableY + 38, 44, 22);
+          ctx.strokeRect(left + 88, tableY + 38, 44, 22);
+          ctx.fillRect(left + stallW - 78, tableY + 34, 50, 26);
+          ctx.strokeRect(left + stallW - 78, tableY + 34, 50, 26);
+
+          // Taplak kain biru-hijau menjuntai di atas meja (gaya pasar loak)
+          ctx.fillStyle = "#3b6e8c";
+          ctx.beginPath();
+          ctx.roundRect(left + 8, tableY, stallW - 16, 26, [5, 5, 4, 4]);
+          ctx.fill();
+          ctx.stroke();
+          // Permukaan atas meja yang lebih terang
+          ctx.fillStyle = "#5289a8";
+          ctx.beginPath();
+          ctx.roundRect(left + 8, tableY, stallW - 16, 12, [5, 5, 1, 1]);
+          ctx.fill();
+          ctx.stroke();
+          // Lis emas tipis di tepi taplak
+          ctx.strokeStyle = "#e0b868";
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(left + 10, tableY + 21);
+          ctx.lineTo(left + stallW - 10, tableY + 21);
+          ctx.stroke();
+
+          // Gambar barang ASLI yang sedang dipajang di atas meja (plus label harga kecil!)
+          if (slots.length) {
+            const count = slots.length;
+            const usableW = stallW - 36;
+            const itemW = count <= 3 ? 62 : count === 4 ? 54 : 44;
+            const itemH = Math.round(itemW * 0.8);
+            const spacing = usableW / count;
+            slots.forEach((slot, idx) => {
+              const t = D.TEMPLATE_MAP[slot.item.templateId];
+              const cx = left + 18 + spacing * (idx + 0.5);
+              const iy = tableY + 6 - itemH;
+
+              // Bayangan kecil barang di atas taplak
+              ctx.fillStyle = "rgba(25, 18, 12, 0.28)";
+              ctx.beginPath();
+              ctx.ellipse(cx, tableY + 5, itemW * 0.36, 4.5, 0, 0, Math.PI * 2);
+              ctx.fill();
+
+              const img = Art?.getCanvasItemImage?.(t);
+              if (img && img.complete && img.naturalWidth > 0) {
+                ctx.drawImage(img, Math.round(cx - itemW / 2), Math.round(iy), itemW, itemH);
+              } else {
+                ctx.font = `${Math.round(itemW * 0.55)}px Segoe UI Emoji, sans-serif`;
+                ctx.textAlign = "center";
+                ctx.fillText(t?.ikon || "📦", cx, tableY - 4);
+              }
+
+              // Label harga kertas kecil di depan barang
+              const hargaLbl = slot.harga >= 1000000
+                ? `${(slot.harga / 1000000).toFixed(1)}jt`
+                : `${Math.round(slot.harga / 1000)}rb`;
+              ctx.fillStyle = "#fbf4e2";
+              ctx.strokeStyle = "#3b2c1e";
+              ctx.lineWidth = 1.2;
+              ctx.beginPath();
+              ctx.roundRect(cx - 17, tableY + 7, 34, 12, 3);
+              ctx.fill();
+              ctx.stroke();
+              ctx.fillStyle = "#2b1a0e";
+              ctx.font = "bold 8px Segoe UI, sans-serif";
+              ctx.textAlign = "center";
+              ctx.fillText(hargaLbl, cx, tableY + 16);
+            });
+          } else {
+            ctx.fillStyle = "rgba(251, 245, 232, 0.88)";
+            ctx.strokeStyle = "#3b2c1e";
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.roundRect(sx - 68, tableY - 22, 136, 20, 6);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = "#5c4730";
+            ctx.font = "italic 10px Segoe UI, sans-serif";
+            ctx.textAlign = "center";
+            ctx.fillText("Kosong — tekan [E] pajang", sx, tableY - 9);
+          }
+
+          // Atap tenda belang hijau-krem milikmu
+          ctx.save();
+          ctx.beginPath();
+          ctx.roundRect(left - 6, roofY - 4, stallW + 12, 26, [8, 8, 3, 3]);
+          ctx.fillStyle = "#2f6653";
+          ctx.fill();
+          ctx.clip();
+          for (let bx = left - 6; bx < left + stallW + 12; bx += 28) {
+            ctx.fillStyle = "#f2e5c6";
+            ctx.fillRect(bx, roofY - 4, 14, 26);
+          }
+          ctx.restore();
+          ctx.strokeStyle = isNear ? "#f59e0b" : "#3b2c1e";
+          ctx.lineWidth = isNear ? 3 : 2.2;
+          ctx.beginPath();
+          ctx.roundRect(left - 6, roofY - 4, stallW + 12, 26, [8, 8, 3, 3]);
+          ctx.stroke();
+
+          // Plakat BUKA / TUTUP di kanan atas meja
+          const open = !state.pasar.tutupMalam && (state.sore.sudahBuka || state.etalase.length > 0);
+          ctx.fillStyle = open ? "#2f6f47" : "#7c3326";
+          ctx.strokeStyle = "#e0b868";
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.roundRect(left + stallW - 60, tableY + 29, 52, 19, 5);
+          ctx.fill();
+          ctx.stroke();
+          ctx.strokeStyle = "#2b1a0e";
+          ctx.lineWidth = 1;
+          ctx.stroke();
+          ctx.fillStyle = "#fff";
+          ctx.font = "bold 9.5px Segoe UI, sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText(open ? "● BUKA" : "● TUTUP", left + stallW - 34, tableY + 41.5);
+
+          // Notif tawaran pembeli
+          if (state.sore.tawaranPending.length > 0) {
+            const by = Math.sin(time * 6) * 3;
+            ctx.fillStyle = "#b42318";
+            ctx.strokeStyle = "#2b1a0e";
+            ctx.lineWidth = 1.8;
+            ctx.beginPath();
+            ctx.roundRect(sx - 56, signY - 62 + by, 112, 24, 8);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = "#fff";
+            ctx.font = "bold 11px Segoe UI, sans-serif";
+            ctx.fillText(`💬 ${state.sore.tawaranPending.length} Tawaran!`, sx, signY - 46 + by);
+          }
+          ctx.restore();
+        }
+
+        // Tali gantung tipis papan kayu
+        ctx.strokeStyle = "#3b2c1e";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(sx - 52, signY - 10);
+        ctx.lineTo(sx - 52, signY + 2);
+        ctx.moveTo(sx + 52, signY - 10);
+        ctx.lineTo(sx + 52, signY + 2);
+        ctx.stroke();
+
+        // Papan nama kayu gantung (gaya ligne-claire seperti gambar referensi)
+        const isClosed = !!(state.pasar.tutupMalam && s.type === "sumber");
+        const isSleepCall = !!(state.pasar.tutupMalam && s.id === "kasir");
+        ctx.fillStyle = isClosed ? "rgba(218, 210, 196, 0.85)" : isNear || isSleepCall ? "#f2d096" : "rgba(251, 245, 232, 0.94)";
+        ctx.strokeStyle = isNear ? "#2b1f14" : "#3b2c1e";
+        ctx.lineWidth = isNear ? 2.8 : 2;
+        ctx.beginPath();
+        ctx.roundRect(sx - 82, signY, 164, 40, 9);
+        ctx.fill();
+        ctx.stroke();
+
+        // Aksen warna tipis di kiri papan
+        ctx.fillStyle = isClosed ? "#7c7267" : s.tarp;
+        ctx.beginPath();
+        ctx.roundRect(sx - 76, signY + 7, 6, 26, 3);
+        ctx.fill();
+
+        ctx.fillStyle = isClosed ? "#5c5349" : "#2b1f14";
+        ctx.font = "bold 12.5px Segoe UI, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(`${s.icon} ${s.label}`, sx + 4, signY + 18);
+        ctx.fillStyle = isClosed ? "#a6261b" : isSleepCall ? "#236943" : "#6e5a44";
+        ctx.font = isClosed || isSleepCall ? "bold 10px Segoe UI, sans-serif" : "10.5px Segoe UI, sans-serif";
+        ctx.fillText(isClosed ? "🌙 TUTUP (Malam)" : isSleepCall ? "🌙 Waktunya Tidur!" : s.sub, sx + 4, signY + 32);
+
+        // Prompt interaksi [E] saat dekat
+        if (isNear && !isPaused()) {
+          const bounce = Math.sin(time * 6) * 2.5;
+          ctx.fillStyle = "#2b1f14";
+          ctx.beginPath();
+          ctx.roundRect(sx - 74, signY - 34 + bounce, 148, 25, 8);
+          ctx.fill();
+          ctx.fillStyle = "#f9dc9c";
+          ctx.font = "bold 11.5px Segoe UI, sans-serif";
+          ctx.fillText(`[E] Buka ${s.label}`, sx, signY - 17.5 + bounce);
+        }
+      }
+    }
+
+    function drawBust(x, y, pal, bob) {
+      ctx.save();
+      ctx.translate(x, y + bob);
+      ctx.strokeStyle = "#3b2c1e";
+      ctx.lineWidth = 2;
+      // Bahu
+      ctx.fillStyle = pal.shirt;
+      ctx.beginPath();
+      ctx.roundRect(-14, -14, 28, 22, [8, 8, 0, 0]);
+      ctx.fill();
+      ctx.stroke();
+      // Kepala
+      ctx.fillStyle = pal.skin;
+      ctx.beginPath();
+      ctx.arc(0, -24, 10.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Penutup kepala
+      ctx.fillStyle = pal.hat;
+      if (pal.isPeci) {
+        ctx.beginPath();
+        ctx.roundRect(-10, -37, 20, 10, [4, 4, 1, 1]);
+        ctx.fill();
+        ctx.stroke();
+      } else if (pal.isKerudung) {
+        ctx.beginPath();
+        ctx.arc(0, -26, 11.5, Math.PI * 0.9, Math.PI * 2.1);
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.arc(0, -27, 11, Math.PI, 0);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillRect(-13, -28, 26, 3.5);
+      }
+      // Mata
+      ctx.fillStyle = "#2b1f14";
+      ctx.fillRect(-4, -24, 2, 2.5);
+      ctx.fillRect(2, -24, 2, 2.5);
+      ctx.restore();
+    }
+
+    function drawCharacter(x, sy, sc, facing, moving, step, pal, isPlayer, bubble, statusId) {
+      ctx.save();
+      ctx.translate(x, sy);
+      ctx.scale(sc, sc);
+
+      // Bayangan di tanah
+      ctx.fillStyle = "rgba(40, 28, 16, 0.25)";
+      ctx.beginPath();
+      ctx.ellipse(0, 2, 16, 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      const swing = moving ? Math.sin(step) : 0;
+      const bob = moving ? Math.abs(Math.cos(step)) * 3.5 : Math.sin(time * 2.5) * 0.8;
+
+      ctx.save();
+      ctx.scale(facing, 1);
+      ctx.strokeStyle = "#3b2c1e";
+      ctx.lineWidth = 2;
+      ctx.lineCap = "round";
+
+      // Kaki belakang & depan
+      const legL = swing * 8;
+      const legR = -swing * 8;
+      ctx.fillStyle = pal.pants || "#4a3f35";
+      ctx.beginPath();
+      ctx.roundRect(-7 + legL, -22, 6.5, 22, 3);
+      ctx.fill(); ctx.stroke();
+      ctx.beginPath();
+      ctx.roundRect(1 + legR, -22, 6.5, 22, 3);
+      ctx.fill(); ctx.stroke();
+
+      // Lengan belakang
+      ctx.fillStyle = pal.shirt;
+      ctx.beginPath();
+      ctx.roundRect(-13 - swing * 5, -45 - bob, 6, 18, 3);
+      ctx.fill(); ctx.stroke();
+
+      // Badan (kemeja)
+      ctx.fillStyle = pal.shirt;
+      ctx.beginPath();
+      ctx.roundRect(-11, -48 - bob, 22, 28, 6);
+      ctx.fill(); ctx.stroke();
+
+      // Tas selempang khusus pemain
+      if (isPlayer) {
+        ctx.strokeStyle = "#5c3a1e";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(-8, -46 - bob);
+        ctx.lineTo(9, -27 - bob);
+        ctx.stroke();
+        ctx.fillStyle = "#9c6644";
+        ctx.strokeStyle = "#3b2c1e";
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.roundRect(-15, -31 - bob, 10, 10, 2);
+        ctx.fill(); ctx.stroke();
+      }
+
+      // Lengan depan
+      ctx.fillStyle = pal.shirt;
+      ctx.strokeStyle = "#3b2c1e";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(7 + swing * 5, -45 - bob, 6, 18, 3);
+      ctx.fill(); ctx.stroke();
+
+      // Kepala
+      ctx.fillStyle = pal.skin || "#e2b285";
+      ctx.beginPath();
+      ctx.arc(0, -60 - bob, 11.5, 0, Math.PI * 2);
+      ctx.fill(); ctx.stroke();
+
+      // Mata (menghadap kanan relatif terhadap scale(facing, 1))
+      ctx.fillStyle = "#2b1f14";
+      ctx.fillRect(2, -61 - bob, 2.2, 2.8);
+      ctx.fillRect(6.8, -61 - bob, 2.2, 2.8);
+      // Senyum tipis
+      ctx.beginPath();
+      ctx.arc(5, -56.5 - bob, 2.2, 0.1, Math.PI - 0.1);
+      ctx.stroke();
+
+      // Topi / Peci / Kerudung
+      ctx.fillStyle = pal.hat || "#8a4b20";
+      if (pal.isPeci) {
+        ctx.beginPath();
+        ctx.roundRect(-11, -74 - bob, 22, 10, [4, 4, 1, 1]);
+        ctx.fill(); ctx.stroke();
+      } else if (pal.isKerudung) {
+        ctx.beginPath();
+        ctx.arc(-1, -61 - bob, 12.5, Math.PI * 0.75, Math.PI * 2.15);
+        ctx.fill(); ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.arc(0, -63 - bob, 12, Math.PI, 0);
+        ctx.fill(); ctx.stroke();
+        ctx.fillRect(-9, -64.5 - bob, 24, 3.8);
+        ctx.strokeRect(-9, -64.5 - bob, 24, 3.8);
+      }
+
+      ctx.restore();
+
+      // Label kecil untuk pemain atau status ekonomi NPC
+      if (isPlayer) {
+        ctx.fillStyle = "#f2d096";
+        ctx.strokeStyle = "#3b2c1e";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(-20, 7, 40, 15, 5);
+        ctx.fill(); ctx.stroke();
+        ctx.fillStyle = "#2b1f14";
+        ctx.font = "bold 9px Segoe UI, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("KAMU", 0, 17.5);
+      } else if (statusId) {
+        const st = window.Loak.DATA?.STATUS_EKONOMI?.[statusId];
+        if (st) {
+          ctx.font = "bold 8px Segoe UI, sans-serif";
+          const tw = ctx.measureText(st.pendek).width + 10;
+          ctx.fillStyle = st.bg;
+          ctx.strokeStyle = "#3b2c1e";
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.roundRect(-tw / 2, 7, tw, 13.5, 4.5);
+          ctx.fill(); ctx.stroke();
+          ctx.fillStyle = st.warna;
+          ctx.textAlign = "center";
+          ctx.fillText(st.pendek, 0, 16.5);
+        }
+      }
+
+      // Balon teks NPC pembeli
+      if (bubble) {
+        ctx.font = "bold 10px Segoe UI, sans-serif";
+        const bw = ctx.measureText(bubble).width + 14;
+        ctx.fillStyle = "#fbf5e8";
+        ctx.strokeStyle = "#3b2c1e";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(-bw / 2, -98 - bob, bw, 20, 6);
+        ctx.fill(); ctx.stroke();
+        ctx.fillStyle = "#2b1f14";
+        ctx.textAlign = "center";
+        ctx.fillText(bubble, 0, -85 - bob);
+      }
+
+      ctx.restore();
+    }
+
+    function drawMinimap() {
+      const mw = Math.min(340, viewW - 36);
+      const mh = 22;
+      const mx = (viewW - mw) / 2;
+      const my = 12;
+
+      ctx.fillStyle = "rgba(251, 245, 232, 0.88)";
+      ctx.strokeStyle = "#3b2c1e";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(mx, my, mw, mh, 11);
+      ctx.fill(); ctx.stroke();
+
+      // Garis jalan mini
+      ctx.strokeStyle = "rgba(59, 44, 30, 0.25)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(mx + 14, my + mh / 2);
+      ctx.lineTo(mx + mw - 14, my + mh / 2);
+      ctx.stroke();
+
+      // Titik stasiun
+      for (const s of STATIONS) {
+        const px = mx + 14 + (s.x / WORLD_W) * (mw - 28);
+        ctx.fillStyle = s.id === "etalase" ? "#2f6653" : s.tarp;
+        ctx.beginPath();
+        ctx.arc(px, my + mh / 2, s.id === "etalase" ? 4.5 : 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Titik pemain
+      const plx = mx + 14 + (player.x / WORLD_W) * (mw - 28);
+      ctx.fillStyle = "#d97706";
+      ctx.strokeStyle = "#2b1f14";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(plx, my + mh / 2, 5.2, 0, Math.PI * 2);
+      ctx.fill(); ctx.stroke();
+    }
+
+    function drawAtmosphere(state, dt) {
+      // Pencahayaan mengikuti jam waktu pasar (06:00–21:00 WIB)
+      const m = state.waktuMenit ?? 360;
+      let tint = "rgba(255, 248, 220, 0.02)";
+      if (m < 450) { // 06:00–07:30 fajar sejuk
+        const a = 0.22 * (1 - (m - 360) / 90);
+        tint = `rgba(92, 118, 172, ${Math.max(0.03, a).toFixed(3)})`;
+      } else if (m < 930) { // 07:30–15:30 terang
+        tint = "rgba(255, 236, 190, 0.04)";
+      } else if (m < 1110) { // 15:30–18:30 sore keemasan
+        const t = (m - 930) / 180;
+        tint = `rgba(235, 138, 62, ${(0.04 + t * 0.22).toFixed(3)})`;
+      } else { // 18:30–21:00+ malam gelap hangat
+        const t = Math.min(1, (m - 1110) / 150);
+        tint = `rgba(20, 30, 64, ${(0.2 + t * 0.34).toFixed(3)})`;
+      }
+      ctx.fillStyle = tint;
+      ctx.fillRect(0, 0, viewW, viewH);
+
+      if (state.pasar.event?.id === "hujan") {
+        ctx.strokeStyle = "rgba(180, 210, 255, 0.45)";
+        ctx.lineWidth = 1.3;
+        for (const r of raindrops) {
+          r.y += r.speed * dt;
+          r.x -= r.speed * 0.2 * dt;
+          if (r.y > viewH) { r.y = -20; r.x = Math.random() * (viewW + 150); }
+          ctx.beginPath();
+          ctx.moveTo(r.x, r.y);
+          ctx.lineTo(r.x - 4, r.y + r.len);
+          ctx.stroke();
+        }
+      }
+    }
+
+    function loop(ts) {
+      const dt = Math.min(0.05, (ts - lastTs) / 1000);
+      lastTs = ts;
+      time += dt;
+
+      const state = getState();
+      if (!isPaused()) updatePlayer(dt);
+      if (onTick) onTick(dt);
+      updateWalkers(dt);
+
+      const renderCamX = Math.round(camX);
+
+      drawBackground(renderCamX);
+      drawStations(state, renderCamX);
+
+      // Penanda target klik
+      if (player.target && !isPaused()) {
+        const tx = Math.round(player.target.x - renderCamX);
+        const ty = Math.round(normToScreenY(player.target.normY));
+        ctx.strokeStyle = "#3b2c1e";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(tx, ty, 10 + Math.sin(time * 8) * 3, 4.5, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Debu langkah
+      for (const d of dusts) {
+        ctx.fillStyle = `rgba(235, 220, 195, ${d.life * 1.4})`;
+        ctx.beginPath();
+        ctx.arc(Math.round(d.x - renderCamX), Math.round(normToScreenY(d.normY)), d.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Depth-sort pemain & NPC berdasarkan normY
+      const actors = [
+        ...walkers.map((w) => ({ kind: "npc", obj: w, y: w.normY })),
+        { kind: "player", obj: player, y: player.normY },
+      ].sort((a, b) => a.y - b.y);
+
+      const playerPal = { shirt: "#2f6653", pants: "#e6d8be", hat: "#9c4a1a", skin: "#e2b285" };
+      for (const a of actors) {
+        const sx = Math.round(a.obj.x - renderCamX);
+        if (sx < -80 || sx > viewW + 80) continue;
+        const sy = normToScreenY(a.obj.normY);
+        const sc = depthScale(a.obj.normY);
+        if (a.kind === "player") {
+          drawCharacter(sx, sy, sc, player.facing, player.moving, player.stepPhase, playerPal, true, "");
+        } else {
+          const w = a.obj;
+          drawCharacter(sx, sy, sc, w.facing, Math.abs(w.tx - w.x) >= 10, w.step, w.pal, false, Math.abs(w.tx - w.x) < 12 ? w.bubble : "", w.statusId);
+        }
+      }
+
+      drawAtmosphere(state, dt);
+      if (!isPaused()) drawMinimap();
+
+      requestAnimationFrame(loop);
+    }
+
+    spawnAmbientWalkers();
+    requestAnimationFrame(loop);
+
+    return {
+      spawnShoppers,
+      spawnAmbientWalkers,
+      walkToStation,
+      setDpad(dir, active) {
+        dpad[dir] = active;
+        if (active) {
+          player.target = null;
+          player.pendingStation = null;
+        }
+      },
+      interactNearest() {
+        if (!isPaused() && nearestStation) triggerInteract(nearestStation);
+      },
+      resetPosition() {
+        player.x = 420;
+        player.normY = 0.45;
+        player.target = null;
+        player.pendingStation = null;
+      },
+    };
+  }
+
+  return { create, STATIONS, WORLD_W };
+})();

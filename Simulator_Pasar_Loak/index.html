@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Simulator Pasar Loak — Sidomulyo</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="viewport">
+    <!-- Top HUD Bar (gaya krem tipis seperti referensi) -->
+    <header class="topbar">
+      <div class="top-left" id="topLeft"></div>
+      <div class="top-right" id="topRight"></div>
+      <div class="top-btns">
+        <button class="icon-btn" id="btnHelp" title="Tutorial & Cara Main">❓</button>
+        <button class="icon-btn" id="btnSlots" title="Save / Load Slot & Menu Utama">💾</button>
+        <button class="icon-btn" id="btnTren" title="Tren & Event Pasar">📈</button>
+        <button class="icon-btn" id="btnKatalog" title="Katalog Koleksi">📚</button>
+        <button class="icon-btn" id="btnReset" title="Ulangi Permainan di Slot Aktif">🔄</button>
+      </div>
+    </header>
+
+    <!-- Kanvas Dunia 2.5D Penuh Layar -->
+    <main class="stage-wrap">
+      <canvas id="gameCanvas" aria-label="Pasar Loak Sidomulyo"></canvas>
+
+      <!-- Banner Misi Pemandu (muncul saat hari pertama agar pemain tidak bingung) -->
+      <div class="quest-banner hidden" id="questBanner"></div>
+
+      <!-- Petunjuk Kontrol (pojok kiri bawah) -->
+      <div class="walk-hint" id="walkHint">
+        <span><kbd>A</kbd><kbd>D</kbd> / <kbd>W</kbd><kbd>S</kbd> Jalan</span>
+        <span><kbd>E</kbd> Buka Lapak</span>
+        <span>Klik untuk jalan</span>
+      </div>
+
+      <!-- D-Pad Sentuh (pojok kanan bawah) -->
+      <div class="touch-pad" id="touchPad">
+        <button class="pad-btn" data-dir="up" aria-label="Atas">▲</button>
+        <div class="pad-mid">
+          <button class="pad-btn" data-dir="left" aria-label="Kiri">◄</button>
+          <button class="pad-btn pad-act" id="btnPadAct" aria-label="Interaksi">E</button>
+          <button class="pad-btn" data-dir="right" aria-label="Kanan">►</button>
+        </div>
+        <button class="pad-btn" data-dir="down" aria-label="Bawah">▼</button>
+      </div>
+
+      <!-- Overlay Kartu & Dialog (tengah + kanan seperti referensi) -->
+      <div class="overlay hidden" id="overlay"></div>
+
+      <!-- Bar 5 Fase Waktu Mengambang di Bawah -->
+      <nav class="phase-dock" id="phaseDock"></nav>
+    </main>
+  </div>
+
+  <!-- Toast Notifikasi -->
+  <div class="toast" id="toast"></div>
+
+  <!-- Script: Data -> Art -> Engine -> World -> UI -->
+  <script src="js/data.js"></script>
+  <script src="js/art.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/world.js"></script>
+  <script src="js/ui.js"></script>
+</body>
+</html>
