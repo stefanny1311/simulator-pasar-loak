@@ -1336,7 +1336,13 @@ kbd {
 }
 .et-call-btn:hover:not(:disabled) { filter: brightness(1.1); transform: translateY(-1px); }
 .et-call-btn:active:not(:disabled) { transform: translateY(1px); }
-.et-call-btn:disabled { opacity: 0.6; cursor: not-allowed; filter: grayscale(0.3); }
+.et-call-btn:disabled {
+  opacity: 1;
+  background: linear-gradient(180deg, #756454 0%, #5c4e40 100%);
+  color: #e4d8c8;
+  border-color: #b7a27d;
+  cursor: not-allowed;
+}
 
 .et-ribbon {
   position: relative;
@@ -2653,6 +2659,53 @@ kbd {
 }
 
 @media (max-width: 768px) {
+  /* Sembunyikan dock alur saat modal/overlay terbuka agar tidak menutupi isi kartu di HP */
+  .viewport:has(.overlay:not(.hidden)) .phase-dock {
+    display: none !important;
+  }
+
+  /* Header etalase rapi di HP */
+  .et-header {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+  .et-title-group {
+    width: 100%;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: nowrap;
+  }
+  .et-shop-ico { font-size: 1.55rem; }
+  .et-title { font-size: 0.94rem; line-height: 1.15; }
+  .et-subtitle { font-size: 0.7rem; }
+  .et-status {
+    margin-left: auto;
+    padding: 4px 10px;
+    font-size: 0.76rem;
+    flex-shrink: 0;
+  }
+  .et-close {
+    width: 100%;
+    padding: 7px 12px;
+    font-size: 0.8rem;
+  }
+  .et-brass-rail { display: none; }
+  .et-call-btn {
+    width: 100%;
+    padding: 9px 14px;
+    font-size: 0.86rem;
+  }
+  .et-ribbon {
+    width: 100%;
+    margin-top: -3px;
+    padding: 7px 12px 6px;
+    font-size: 0.74rem;
+  }
+  .et-cabinet {
+    max-height: calc(100dvh - 108px);
+    padding: 10px;
+  }
+
   /* Mencegah auto-zoom browser HP saat mengetik input harga */
   input[type="number"],
   .auth-input,
@@ -2713,7 +2766,7 @@ kbd {
 
   /* Overlay & Kartu Modal ramah layar HP */
   .overlay {
-    padding: 8px 8px 66px;
+    padding: 8px 8px 18px;
     align-items: flex-start;
   }
   .overlay.night-eval-mode {
@@ -2779,4 +2832,467 @@ kbd {
   .phase-dock { bottom: 4px; padding: 3px 6px; }
   .touch-pad { bottom: 44px; right: 8px; transform: scale(0.88); transform-origin: bottom right; }
   .ad-bar { display: none; }
+}
+
+
+/* =====================================================================
+   UI TOKO BERILUSTRASI (PASAR SUBUH, GARAGE SALE, PENGEPUL, GUDANG, BENGKEL)
+   ===================================================================== */
+.comic-card.shop-modal {
+  border: 3px solid #59391e;
+  border-radius: 18px;
+  background: #fdf8eb;
+  box-shadow: 0 22px 52px rgba(24, 14, 6, 0.52), inset 0 0 0 2px rgba(255, 250, 236, 0.85);
+}
+
+.shop-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 60px;
+  padding: 12px 104px;
+  background:
+    radial-gradient(circle at 14px 28px, rgba(255, 240, 185, 0.35) 0 18px, transparent 19px),
+    radial-gradient(circle at calc(100% - 14px) 28px, rgba(255, 240, 185, 0.35) 0 18px, transparent 19px),
+    linear-gradient(180deg, #f9c864 0%, #eda63d 62%, #df912a 100%);
+  border-bottom: 2.5px solid #8a5620;
+  box-shadow: inset 0 2px 0 rgba(255, 248, 220, 0.65), inset 0 -2px 0 rgba(130, 72, 16, 0.25);
+  flex-shrink: 0;
+}
+
+.shop-title {
+  margin: 0;
+  font-size: 1.38rem;
+  font-weight: 900;
+  letter-spacing: 0.3px;
+  color: #fffaf0;
+  text-align: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  text-shadow:
+    0 2px 0 #5b3310,
+    0 -1.5px 0 #5b3310,
+    1.5px 0 0 #5b3310,
+    -1.5px 0 0 #5b3310,
+    1.5px 1.5px 0 #5b3310,
+    -1.5px 1.5px 0 #5b3310,
+    0 4px 8px rgba(70, 35, 8, 0.32);
+}
+
+.shop-close-btn {
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 7px 14px;
+  border-radius: 10px;
+  border: 2px solid #592010;
+  background: linear-gradient(180deg, #df6644 0%, #b83f23 100%);
+  color: #fff8ee;
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 900;
+  letter-spacing: 0.2px;
+  text-shadow: 0 1px 0 #592010;
+  box-shadow: inset 0 1.5px 0 rgba(255, 225, 200, 0.45), 0 3px 0 #592010;
+  cursor: pointer;
+  transition: 0.12s;
+}
+.shop-close-btn:hover { filter: brightness(1.08); }
+.shop-close-btn:active { transform: translateY(calc(-50% + 2px)); box-shadow: inset 0 1px 0 rgba(255, 225, 200, 0.4), 0 1px 0 #592010; }
+
+.shop-body {
+  padding: 16px 18px 18px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: linear-gradient(180deg, #fdf8eb 0%, #f8efda 100%);
+}
+
+/* Toolbar Atas Toko Berburu (Penjual + Tombol Biru Cari Stok Baru) */
+.shop-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+.shop-seller-lbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.94rem;
+  color: #5b432b;
+  font-weight: 600;
+}
+.shop-seller-lbl b { color: #2b1a0c; font-weight: 900; }
+
+.shop-refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 15px;
+  border-radius: 10px;
+  border: 2px solid #1b4f70;
+  background: linear-gradient(180deg, #62bde5 0%, #3288b8 100%);
+  color: #fff;
+  font-family: inherit;
+  font-size: 0.86rem;
+  font-weight: 900;
+  text-shadow: 0 1px 0 #15405c;
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.48), 0 3px 0 #1b4f70;
+  cursor: pointer;
+  transition: 0.12s;
+}
+.shop-refresh-btn:hover:not(:disabled) { filter: brightness(1.07); transform: translateY(-1px); }
+.shop-refresh-btn:active:not(:disabled) { transform: translateY(1px); box-shadow: 0 1px 0 #1b4f70; }
+.shop-refresh-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* Grid 2x2 Kartu Barang Berilustrasi */
+.shop-item-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.shop-item-card {
+  background: linear-gradient(180deg, #fffbf1 0%, #f5e9cf 100%);
+  border: 2px solid #d5b98e;
+  border-radius: 15px;
+  padding: 13px 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: 0 4px 12px rgba(85, 56, 24, 0.1), inset 0 1px 0 #fffef9;
+  transition: transform 0.14s, border-color 0.14s;
+}
+.shop-item-card:hover:not(.disabled) {
+  transform: translateY(-2px);
+  border-color: #c59b5f;
+}
+.shop-item-card.disabled {
+  opacity: 0.55;
+  filter: grayscale(0.35);
+}
+
+.shop-item-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.shop-item-art {
+  width: 74px;
+  height: 70px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.shop-item-art svg {
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 3px 4px rgba(59, 44, 30, 0.18));
+}
+
+.shop-item-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.shop-item-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.shop-item-name {
+  font-size: 1rem;
+  font-weight: 900;
+  color: #2b1a0c;
+  line-height: 1.2;
+}
+.shop-item-meta {
+  font-size: 0.78rem;
+  color: #6b533b;
+  font-weight: 600;
+}
+
+/* Tombol CTA Emas Beveled */
+.shop-cta-gold {
+  width: 100%;
+  padding: 9px 14px;
+  border-radius: 10px;
+  border: 2px solid #754616;
+  background: linear-gradient(180deg, #fad066 0%, #eb9f33 65%, #de8e22 100%);
+  color: #3a210a;
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  box-shadow: inset 0 2px 0 rgba(255, 250, 224, 0.7), 0 3px 0 #754616;
+  cursor: pointer;
+  transition: 0.12s;
+  margin-top: auto;
+}
+.shop-cta-gold:hover:not(:disabled) { filter: brightness(1.06); transform: translateY(-1px); }
+.shop-cta-gold:active:not(:disabled) { transform: translateY(2px); box-shadow: inset 0 1px 0 rgba(255, 250, 224, 0.5), 0 1px 0 #754616; }
+.shop-cta-gold:disabled {
+  opacity: 0.55;
+  filter: grayscale(0.45);
+  cursor: not-allowed;
+}
+
+/* Tampilan Awal Sebelum Cari Barang (Pasar Subuh / Garage Sale / Pengepul) */
+.shop-intro-box {
+  text-align: center;
+  padding: 16px 12px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+.shop-intro-ico {
+  width: 78px;
+  height: 78px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fde8ab 0%, #f5d382 70%, #e5b75a 100%);
+  border: 2.5px solid #754616;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 2.3rem;
+  box-shadow: 0 6px 16px rgba(117, 70, 22, 0.2);
+}
+
+/* Gudang Pailit — Kotak Misteri (Sesuai Referensi Gambar 2) */
+.mystery-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 14px;
+  padding: 6px 8px 4px;
+}
+.mystery-box-svg {
+  width: 196px;
+  height: 160px;
+  animation: mysteryFloat 2.8s ease-in-out infinite;
+}
+@keyframes mysteryFloat {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+.mystery-desc {
+  margin: 0;
+  max-width: 520px;
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: #3a2410;
+  line-height: 1.45;
+}
+.mystery-pills {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.mystery-pill {
+  background: linear-gradient(180deg, #faf0d8 0%, #f2e1be 100%);
+  border: 1.8px solid #d0b284;
+  border-radius: 10px;
+  padding: 9px 10px;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #4b321a;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+.mystery-pill b { color: #241406; font-weight: 900; }
+.mystery-cta {
+  padding: 13px 18px;
+  font-size: 1.04rem;
+  color: #fffaf0;
+  text-shadow: 0 1.5px 0 #5b3310;
+  background: linear-gradient(180deg, #f8be4c 0%, #e18d22 100%);
+}
+
+.mystery-open-list {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  text-align: left;
+}
+.mystery-open-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  background: #fffaf0;
+  border: 1.8px solid #d5b98e;
+  border-radius: 11px;
+  font-weight: 800;
+  color: #2b1a0c;
+}
+.mystery-open-thumb {
+  width: 44px;
+  height: 38px;
+  flex-shrink: 0;
+}
+.mystery-open-thumb svg { width: 100%; height: 100%; }
+
+/* Upgrade Visual Meja Bengkel 3 Kolom di dalam .shop-modal (Sesuai Referensi Gambar 1) */
+.shop-modal .bengkel-item-card,
+.shop-modal .bengkel-mech-card,
+.shop-modal .bengkel-proses-card {
+  background: linear-gradient(180deg, #fffbf1 0%, #f7ecd6 100%);
+  border: 2px solid #d5b98e;
+  border-radius: 15px;
+  box-shadow: 0 4px 12px rgba(85, 56, 24, 0.1), inset 0 1px 0 #fffef9;
+}
+
+.shop-modal .bengkel-item-card {
+  padding: 0 0 14px;
+  overflow: hidden;
+  gap: 0;
+}
+
+.bengkel-panel-banner {
+  background: linear-gradient(180deg, #f5e2ba 0%, #ead09e 100%);
+  border-bottom: 1.8px solid #d5b98e;
+  padding: 9px 12px;
+  text-align: center;
+  font-size: 0.96rem;
+  font-weight: 900;
+  color: #4b2d12;
+}
+
+.bengkel-item-inner {
+  padding: 12px 14px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+}
+
+.bengkel-item-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.bengkel-thumb-frame {
+  width: 64px;
+  height: 64px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #fdf6e4 0%, #f0e0be 100%);
+  border: 1.8px solid #d3b689;
+  padding: 5px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: inset 0 1px 3px rgba(90, 57, 30, 0.12);
+}
+.bengkel-thumb-frame svg { width: 100%; height: 100%; }
+
+.bengkel-cond-bar {
+  height: 11px;
+  border-radius: 999px;
+  background: #e6d6b8;
+  border: 1.6px solid #a98b60;
+  overflow: hidden;
+}
+.bengkel-cond-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #dc4c3e 0%, #e79d32 52%, #52b768 100%);
+  transition: width 0.25s ease;
+}
+
+.shop-modal .bengkel-action-stack {
+  gap: 7px;
+  margin-top: 4px;
+}
+.shop-modal .bengkel-act-btn {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1.8px solid #c9ac7e;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #fffcf4 0%, #f4e5c7 100%);
+  color: #3a210a;
+  box-shadow: inset 0 1px 0 #fff, 0 2px 0 #c9ac7e;
+}
+.shop-modal .bengkel-act-btn:hover:not(:disabled) {
+  background: linear-gradient(180deg, #fff9e8 0%, #f4ddaf 100%);
+  transform: translateY(-1px);
+}
+.shop-modal .bengkel-act-btn.active-aksi {
+  background: linear-gradient(180deg, #fde08d 0%, #f2b94e 100%);
+  border-color: #9e6416;
+  box-shadow: inset 0 1.5px 0 rgba(255, 252, 232, 0.75), 0 2px 0 #9e6416, 0 0 10px rgba(242, 185, 78, 0.45);
+}
+.shop-modal .bengkel-act-btn.active-aksi::before {
+  content: "▶";
+  position: absolute;
+  left: -10px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #d98218;
+  font-size: 0.72rem;
+  text-shadow: 0 1px 0 #5b3310;
+}
+.shop-modal .bengkel-act-btn.inspect-cta {
+  background: linear-gradient(180deg, #f8e2b2 0%, #eac783 100%);
+  border-color: #b48543;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 2px 0 #b48543;
+}
+
+.bengkel-orn-divider {
+  width: 68%;
+  height: 2px;
+  margin: 0 auto 4px;
+  background: linear-gradient(90deg, transparent, #d5b98e 30%, #c19a63 50%, #d5b98e 70%, transparent);
+}
+
+.shop-modal .repair-target-lbl {
+  font-size: 1.02rem;
+  font-weight: 900;
+  color: #2f9954;
+  text-shadow: 0 1px 0 #fff, 0 0 10px rgba(72, 187, 120, 0.3);
+}
+
+.shop-modal .repair-stop-btn {
+  width: 100%;
+  padding: 11px 16px;
+  border-radius: 12px;
+  border: 2.2px solid #754616;
+  background: linear-gradient(180deg, #fad066 0%, #ea9c30 100%);
+  color: #fffaf0;
+  font-size: 0.98rem;
+  font-weight: 900;
+  text-shadow: 0 1.5px 0 #66380e;
+  box-shadow: inset 0 2px 0 rgba(255, 250, 224, 0.65), 0 4px 0 #754616;
+}
+
+@media (max-width: 720px) {
+  .shop-head {
+    padding: 10px 84px 10px 14px;
+    justify-content: flex-start;
+  }
+  .shop-title { font-size: 1.06rem; }
+  .shop-close-btn { right: 10px; padding: 6px 10px; font-size: 0.78rem; }
+  .shop-body { padding: 12px; }
+  .shop-item-grid { grid-template-columns: 1fr; }
+  .mystery-pills { grid-template-columns: 1fr; }
 }

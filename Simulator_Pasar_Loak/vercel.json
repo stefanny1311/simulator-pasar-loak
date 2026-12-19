@@ -1,0 +1,8 @@
+{
+  "cleanUrls": false,
+  "functions": {
+    "api/db.js": {
+      "maxDuration": 10
+    }
+  }
+}

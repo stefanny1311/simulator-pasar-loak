@@ -300,5 +300,51 @@ window.Loak.Art = (() => {
     return SELLER_SVG;
   }
 
-  return { TOOL_SVG, UPGRADE_SVG, itemIllustration, itemTransparentSvg, getCanvasItemImage, npcPortrait };
+  // Ilustrasi Kotak Misteri Gudang Pailit (gaya ligne-claire dengan pita tali & kilau bintang)
+  const MYSTERY_BOX_SVG = `
+    <svg viewBox="0 0 220 180" class="mystery-box-svg" aria-hidden="true">
+      <defs>
+        <radialGradient id="mboxGlow" cx="50%" cy="52%" r="48%">
+          <stop offset="0%" stop-color="#fde68a" stop-opacity="0.72"/>
+          <stop offset="65%" stop-color="#fcd34d" stop-opacity="0.22"/>
+          <stop offset="100%" stop-color="#fcd34d" stop-opacity="0"/>
+        </radialGradient>
+      </defs>
+      <circle cx="110" cy="92" r="82" fill="url(#mboxGlow)"/>
+      <ellipse cx="112" cy="154" rx="56" ry="12" fill="rgba(90,57,30,0.18)"/>
+      <!-- Sisi Kiri Kotak -->
+      <polygon points="56,64 114,88 114,152 56,126" fill="#dfb37b" stroke="#4a2e16" stroke-width="3" stroke-linejoin="round"/>
+      <!-- Sisi Kanan Kotak -->
+      <polygon points="114,88 166,64 166,126 114,152" fill="#c7955c" stroke="#4a2e16" stroke-width="3" stroke-linejoin="round"/>
+      <!-- Tutup Atas Kotak -->
+      <polygon points="52,60 110,36 170,60 114,86" fill="#edd09c" stroke="#4a2e16" stroke-width="3" stroke-linejoin="round"/>
+      <polygon points="52,60 114,86 114,96 52,70" fill="#d9aa6e" stroke="#4a2e16" stroke-width="2.6" stroke-linejoin="round"/>
+      <polygon points="114,86 170,60 170,70 114,96" fill="#bd8b52" stroke="#4a2e16" stroke-width="2.6" stroke-linejoin="round"/>
+      <!-- Tali Pita -->
+      <path d="M82,48 L142,74 L142,138" fill="none" stroke="#f5e3be" stroke-width="7" stroke-linejoin="round"/>
+      <path d="M82,48 L142,74 L142,138" fill="none" stroke="#5b3a1c" stroke-width="2.2" stroke-linejoin="round"/>
+      <path d="M138,48 L84,74 L84,138" fill="none" stroke="#f5e3be" stroke-width="7" stroke-linejoin="round"/>
+      <path d="M138,48 L84,74 L84,138" fill="none" stroke="#5b3a1c" stroke-width="2.2" stroke-linejoin="round"/>
+      <!-- Simpul Pita Atas -->
+      <ellipse cx="97" cy="48" rx="14" ry="8" transform="rotate(-22 97 48)" fill="#f3dfb6" stroke="#4a2e16" stroke-width="2.5"/>
+      <ellipse cx="124" cy="48" rx="14" ry="8" transform="rotate(22 124 48)" fill="#e8cc99" stroke="#4a2e16" stroke-width="2.5"/>
+      <circle cx="110" cy="54" r="6" fill="#f5e3be" stroke="#4a2e16" stroke-width="2.4"/>
+      <!-- Label Lakban MISTERI -->
+      <g transform="rotate(-14 82 104)">
+        <rect x="61" y="94" width="44" height="19" rx="2" fill="#f7ebd0" stroke="#5b3a1c" stroke-width="2"/>
+        <text x="83" y="107" text-anchor="middle" font-family="sans-serif" font-size="9.5" font-weight="900" fill="#4a2e16">MISTERI</text>
+      </g>
+      <!-- Tanda Tanya di Sisi Kanan -->
+      <text x="151" y="114" text-anchor="middle" font-family="sans-serif" font-size="30" font-weight="900" fill="#5c391b">?</text>
+      <!-- Ikon Panah Atas Kecil -->
+      <rect x="119" y="128" width="16" height="14" rx="2" fill="none" stroke="#5c391b" stroke-width="1.6"/>
+      <path d="M124,139 V132 M122,134 L124,131 L126,134 M130,139 V132 M128,134 L130,131 L132,134" stroke="#5c391b" stroke-width="1.5" fill="none" stroke-linecap="round"/>
+      <!-- Kilau Bintang Emas -->
+      <path d="M174,30 L177,40 L187,43 L177,46 L174,56 L171,46 L161,43 L171,40 Z" fill="#fde047" stroke="#b47514" stroke-width="1.4"/>
+      <path d="M40,104 L42,111 L49,113 L42,115 L40,122 L38,115 L31,113 L38,111 Z" fill="#fde047" stroke="#b47514" stroke-width="1.3"/>
+      <path d="M62,24 L64,30 L70,32 L64,34 L62,40 L60,34 L54,32 L60,30 Z" fill="#fffbeb" stroke="#d4942a" stroke-width="1"/>
+      <path d="M180,118 L182,123 L187,125 L182,127 L180,132 L178,127 L173,125 L178,123 Z" fill="#fffbeb" stroke="#d4942a" stroke-width="1"/>
+    </svg>`;
+
+  return { TOOL_SVG, UPGRADE_SVG, MYSTERY_BOX_SVG, itemIllustration, itemTransparentSvg, getCanvasItemImage, npcPortrait };
 })();

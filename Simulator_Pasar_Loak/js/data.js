@@ -9,8 +9,8 @@ window.Loak = window.Loak || {};
 
 window.Loak.DATA = (() => {
   const CONFIG = {
-    SAVE_KEY: "simulator_pasar_loak_v1",
-    SAVE_VERSION: 1,
+    SAVE_KEY: "simulator_pasar_loak_v2",
+    SAVE_VERSION: 2,
     UANG_AWAL: 500000,
     UTANG_AWAL: 10000000, // Rp10 juta agar terasa menantang tapi cepat tercapai saat prototipe
     ENERGI_AWAL: 8,

@@ -1088,7 +1088,7 @@ window.Loak.Engine = (() => {
     return { ok: true, pesan: catatan.join(" ") };
   }
 
-  // --- 9. Save / Load (3 Slot: MySQL Database per User + Fallback LocalStorage) ---
+  // --- 9. Save / Load (3 Slot: LocalStorage per Akun & Mode Tamu) ---
   const MAX_SLOTS = 3;
   const LAST_SLOT_KEY = `${C.SAVE_KEY}_last_slot`;
   const slotKey = (slot) => `${C.SAVE_KEY}_slot_${slot}`;
@@ -1111,18 +1111,7 @@ window.Loak.Engine = (() => {
   }
 
   function migrateLegacySave() {
-    try {
-      const legacy = localStorage.getItem(C.SAVE_KEY);
-      if (legacy && !localStorage.getItem(slotKey(1))) {
-        const parsed = normalizeState(JSON.parse(legacy));
-        if (parsed) {
-          parsed.savedAt = parsed.savedAt || Date.now();
-          localStorage.setItem(slotKey(1), JSON.stringify(parsed));
-          if (!localStorage.getItem(LAST_SLOT_KEY)) localStorage.setItem(LAST_SLOT_KEY, "1");
-        }
-        localStorage.removeItem(C.SAVE_KEY);
-      }
-    } catch (_) {}
+    // Dibiarkan kosong agar setiap pengguna baru selalu mulai dengan 3 slot benar-benar kosong
   }
 
   function getActiveSlot() {
@@ -1244,6 +1233,70 @@ window.Loak.Engine = (() => {
     return createInitialState();
   }
 
+  function exportSlotJson(slot, stateObj = null) {
+    const target = clamp(Math.round(Number(slot) || activeSlot || 1), 1, MAX_SLOTS);
+    const data = stateObj ? normalizeState(stateObj) : readSlotRaw(target);
+    if (!data) return null;
+    return JSON.stringify(
+      {
+        app: "Simulator_Pasar_Loak",
+        version: 1,
+        exportedAt: Date.now(),
+        slot: target,
+        state: data,
+      },
+      null,
+      2
+    );
+  }
+
+  function importSlotJson(rawText, targetSlot = null) {
+    let parsed = null;
+    try {
+      parsed = JSON.parse(String(rawText || "").trim());
+    } catch (_) {
+      return { ok: false, pesan: "File/kode save tidak valid (bukan format JSON)." };
+    }
+    const candidate = parsed && parsed.state ? parsed.state : parsed;
+    const norm = normalizeState(candidate);
+    if (!norm) {
+      return { ok: false, pesan: "Isi file save tidak dikenali sebagai save Simulator Pasar Loak." };
+    }
+    const slot = clamp(Math.round(Number(targetSlot || parsed?.slot || activeSlot || 1)), 1, MAX_SLOTS);
+    norm.savedAt = Date.now();
+    return { ok: true, slot, state: norm };
+  }
+
+  function encodeSaveCode(slot, stateObj = null) {
+    const json = exportSlotJson(slot, stateObj);
+    if (!json) return null;
+    try {
+      const bytes = new TextEncoder().encode(json);
+      let bin = "";
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return "LOAK1:" + btoa(bin);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function decodeSaveCode(rawText, targetSlot = null) {
+    const txt = String(rawText || "").trim();
+    if (!txt) return { ok: false, pesan: "Kode save kosong." };
+    if (txt.startsWith("LOAK1:")) {
+      try {
+        const bin = atob(txt.slice(6).replace(/\s+/g, ""));
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const json = new TextDecoder().decode(bytes);
+        return importSlotJson(json, targetSlot);
+      } catch (_) {
+        return { ok: false, pesan: "Kode save tidak valid atau terpotong." };
+      }
+    }
+    return importSlotJson(txt, targetSlot);
+  }
+
   function resetGame() {
     return startNewInSlot(activeSlot);
   }
@@ -1263,6 +1316,6 @@ window.Loak.Engine = (() => {
     sisaHariJatuhTempo, bayarUtang, pinjamDarurat, hargaUpgrade, beliUpgrade, updateTren, lanjutHari,
     MAX_SLOTS, normalizeState, getActiveSlot, setActiveSlot,
     getSlotList, getLocalSlotList, readLocalSlot: readSlotRaw, getLastSlot,
-    saveGame, loadSlot, startNewInSlot, deleteSlot, loadGame, resetGame,
+    saveGame, loadSlot, startNewInSlot, deleteSlot, exportSlotJson, importSlotJson, encodeSaveCode, decodeSaveCode, loadGame, resetGame,
   };
 })();

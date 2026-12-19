@@ -179,12 +179,12 @@
     const tutup = E.isTutupMalam(state);
     const jamTxt = E.formatJam(state.waktuMenit ?? D.CONFIG.JAM_BUKA_MENIT);
 
-    let dbPill = `<span class="user-pill" title="Mode lokal (tersimpan di browser)">💻 Lokal</span>`;
+    let dbPill = `<span class="user-pill db-ok" title="Auto-save aktif di browser ini (3 slot)">💾 Auto-Save</span>`;
     if (DB?.isAuthenticated()) {
       const snap = DB.getSnapshot();
       const cls = snap.syncState === "saving" ? "db-saving" : snap.syncState === "error" ? "db-err" : "db-ok";
-      const ico = snap.syncState === "saving" ? "⏳" : snap.syncState === "error" ? "⚠️" : "☁️";
-      dbPill = `<span class="user-pill ${cls}" title="Tersambung ke Database MySQL (${esc(snap.user.username)})">👤 @${esc(snap.user.username)} ${ico}</span>`;
+      const ico = snap.syncState === "saving" ? "⏳" : snap.syncState === "error" ? "⚠️" : "💾";
+      dbPill = `<span class="user-pill ${cls}" title="Akun @${esc(snap.user.username)} (tersimpan di browser)">👤 @${esc(snap.user.username)} ${ico}</span>`;
     }
 
     $("topLeft").innerHTML = `
@@ -440,8 +440,11 @@
       </div>`, "tutorial");
 
     const finish = () => {
-      try { localStorage.setItem(TUTORIAL_KEY, "1"); } catch (_) {}
-      DB?.markTutorialDone?.();
+      if (DB?.isAuthenticated()) {
+        DB.markTutorialDone();
+      } else {
+        try { localStorage.setItem(TUTORIAL_KEY, "1"); } catch (_) {}
+      }
       closeOverlay();
       showToast("Ikuti kotak 🎯 Langkah di atas untuk memulai!");
     };
@@ -646,7 +649,7 @@
       </div>`;
   }
 
-  // --- 1. Sumber Berburu ---
+  // --- 1. Sumber Berburu (UI Toko Berilustrasi: Pasar Subuh, Garage Sale, Gudang Pailit, Pengepul) ---
   function openSumberOverlay(sumberId) {
     const s = D.SUMBER[sumberId];
     if (!s) return;
@@ -654,15 +657,15 @@
 
     if (E.isTutupMalam(state)) {
       showOverlay(`
-        <div class="comic-card card-md">
-          <div class="comic-head">
-            <h3>${s.ikon} ${esc(s.nama)} — TUTUP</h3>
-            <button class="btn-sm" id="btnCloseOverlay">Tutup</button>
+        <div class="comic-card card-md shop-modal">
+          <div class="shop-head">
+            <h2 class="shop-title">${s.ikon} ${esc(s.nama)} — TUTUP</h2>
+            <button class="shop-close-btn" id="btnCloseOverlay">✕ Tutup</button>
           </div>
-          <div class="comic-body">
+          <div class="shop-body">
             <div class="alert danger">🌙 Sudah pukul <b>${E.formatJam(state.waktuMenit)} WIB</b>. Lapak penjual sudah tutup untuk malam ini!</div>
-            <p class="muted">Pergi ke <b>📒 Kasir &amp; Tidur</b> di ujung kanan untuk istirahat dan mulai besok pukul 06:00 WIB.</p>
-            <button class="choice-btn primary" id="btnKeKasir">📒 Jalan ke Kasir &amp; Tidur</button>
+            <p class="muted" style="margin:10px 0 14px">Pergi ke <b>📒 Kasir &amp; Tidur</b> di ujung kanan untuk evaluasi malam dan mulai besok pukul 06:00 WIB.</p>
+            <button class="shop-cta-gold mystery-cta" id="btnKeKasir">📒 Jalan ke Kasir &amp; Tidur</button>
           </div>
         </div>`);
       $("btnCloseOverlay").onclick = closeOverlay;
@@ -674,16 +677,24 @@
     }
 
     if (s.isMysteryBox) {
+      const slotKosong = Math.max(0, E.kapStok(state) - state.stok.length);
       showOverlay(`
-        <div class="comic-card card-md">
-          <div class="comic-head">
-            <h3>${s.ikon} ${esc(s.nama)}</h3>
-            <button class="btn-sm" id="btnCloseOverlay">Tutup</button>
+        <div class="comic-card card-md shop-modal" style="width:min(680px,95vw)">
+          <div class="shop-head">
+            <h2 class="shop-title">${s.ikon} ${esc(s.nama)}</h2>
+            <button class="shop-close-btn" id="btnCloseOverlay">✕ Tutup</button>
           </div>
-          <div class="comic-body">
-            <p>${esc(s.ket)}</p>
-            <div class="alert">Harga 1 kotak: <b>${E.formatRp(s.hargaKotak)}</b> • Energi: <b>⚡${s.biayaEnergi}</b> • Butuh <b>${s.jumlahBarang} slot</b> stok kosong.</div>
-            <button class="choice-btn primary" id="btnBeliKotak">📦 Beli & Buka Kotak Misteri</button>
+          <div class="shop-body">
+            <div class="mystery-stage">
+              ${Art.MYSTERY_BOX_SVG}
+              <p class="mystery-desc">${esc(s.ket)}</p>
+              <div class="mystery-pills">
+                <div class="mystery-pill">💰 Harga: <b>${E.formatRp(s.hargaKotak)}</b></div>
+                <div class="mystery-pill">Energi: <b>⚡ ${s.biayaEnergi}</b></div>
+                <div class="mystery-pill">Slot: <b>📦 ${s.jumlahBarang} Kosong</b> <span class="muted">(sisa ${slotKosong})</span></div>
+              </div>
+              <button class="shop-cta-gold mystery-cta" id="btnBeliKotak">📦 Beli &amp; Buka Kotak Misteri</button>
+            </div>
           </div>
         </div>`, "sumber");
       $("btnCloseOverlay").onclick = closeOverlay;
@@ -693,68 +704,86 @@
         E.saveGame(state);
         render();
         if (res.ok) {
+          const isiHtml = (res.isi || [])
+            .map((nama) => {
+              const tpl = D.TEMPLATES.find((x) => x.nama === nama);
+              const thumb = tpl ? Art.itemTransparentSvg(tpl) : `<span>📦</span>`;
+              return `<div class="mystery-open-item"><div class="mystery-open-thumb">${thumb}</div><span>${esc(nama)}</span></div>`;
+            })
+            .join("");
           showOverlay(`
-            <div class="comic-card card-md">
-              <div class="comic-head">
-                <h3>🎉 Kotak Misteri Terbuka!</h3>
-                <button class="btn-sm" id="btnCloseOverlay">Tutup</button>
+            <div class="comic-card card-md shop-modal">
+              <div class="shop-head">
+                <h2 class="shop-title">🎉 Kotak Misteri Terbuka!</h2>
+                <button class="shop-close-btn" id="btnCloseOverlay">✕ Tutup</button>
               </div>
-              <div class="comic-body">
-                <p>Barang masuk ke stok (periksa di <b>Meja Bengkel</b>):</p>
-                <ul>${res.isi.map((n) => `<li><b>${esc(n)}</b></li>`).join("")}</ul>
+              <div class="shop-body">
+                <p style="margin:0 0 12px;font-weight:700;color:#4b321a">3 barang ini sudah masuk ke stok gudangmu (cek &amp; perbaiki di <b>Meja Bengkel</b>):</p>
+                <div class="mystery-open-list">${isiHtml}</div>
+                <button class="shop-cta-gold mystery-cta" id="btnGoBengkelFromBox" style="margin-top:14px">🛠️ Buka Meja Bengkel</button>
               </div>
             </div>`);
           $("btnCloseOverlay").onclick = closeOverlay;
+          $("btnGoBengkelFromBox").onclick = () => openBengkelOverlay();
         }
       };
       return;
     }
 
     const aktif = state.pasar.sumberAktif === sumberId && state.pasar.daftarTemuan.length > 0;
-    const biayaTxt = s.biayaMasuk > 0 ? `Tiket ${E.formatRp(s.biayaMasuk)} + ` : "";
+    const biayaTxt = s.biayaMasuk > 0 ? `${formatShortRp(s.biayaMasuk)} • ` : "";
+    const sellerIco = sumberId === "garage_sale" ? "👩‍🌾" : sumberId === "pengepul" ? "🧔" : "🧑‍🌾";
 
     const body = aktif
       ? `
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap">
-          <span class="muted">Penjual: <b>${esc(s.penjual.nama)}</b></span>
-          <button class="btn-sm" id="btnCariBaru">🔄 Cari Stok Baru (${biayaTxt}⚡${s.biayaEnergi})</button>
+        <div class="shop-toolbar">
+          <div class="shop-seller-lbl"><span>${sellerIco}</span> Penjual: <b>${esc(s.penjual.nama)}</b></div>
+          <button class="shop-refresh-btn" id="btnCariBaru">🔄 Cari Stok Baru (${biayaTxt}⚡ ${s.biayaEnergi})</button>
         </div>
-        <div class="grid-2">
+        <div class="shop-item-grid">
           ${state.pasar.daftarTemuan
             .map((item) => {
               const t = D.TEMPLATE_MAP[item.templateId];
               const est = E.estimasiNilai(item, state);
               return `
-              <div class="sub-card ${item.terjualAtauPergi ? "disabled" : ""}">
-                <div class="sub-head">
-                  <div>
-                    <div class="sub-title-sm">${t.ikon} ${esc(t.nama)}</div>
-                    <div class="muted">${esc(D.KATEGORI[t.kategori].nama)} • ${t.era}</div>
+              <div class="shop-item-card ${item.terjualAtauPergi ? "disabled" : ""}">
+                <div class="shop-item-top">
+                  <div class="shop-item-art">${Art.itemTransparentSvg(t)}</div>
+                  <div class="shop-item-info">
+                    <div class="shop-item-head">
+                      <div class="shop-item-name">${esc(t.nama)}</div>
+                      ${rarityBadge(t.rarity)}
+                    </div>
+                    <div class="shop-item-meta">${esc(D.KATEGORI[t.kategori].nama)} • ${t.era}</div>
+                    <div class="shop-item-meta">Kondisi ${item.kondisi}% • Est: ${E.formatRp(est.min)}–${E.formatRp(est.maks)}</div>
                   </div>
-                  ${rarityBadge(t.rarity)}
                 </div>
-                <div class="muted">Kondisi ${item.kondisi}% • Est: ${E.formatRp(est.min)}–${E.formatRp(est.maks)}</div>
-                <div class="btn-row">
-                  <button class="btn-sm primary" data-pick-item="${item.uid}" ${item.terjualAtauPergi ? "disabled" : ""}>
-                    ${item.terjualAtauPergi ? "Selesai" : "🔍 Periksa & Tawar"}
-                  </button>
-                </div>
+                <button class="shop-cta-gold" data-pick-item="${item.uid}" ${item.terjualAtauPergi ? "disabled" : ""}>
+                  ${item.terjualAtauPergi ? "✓ Selesai" : "🔍 Periksa & Tawar"}
+                </button>
               </div>`;
             })
             .join("")}
         </div>`
       : `
-        <p>${esc(s.ket)}</p>
-        <p class="muted">Penjual: <b>${esc(s.penjual.nama)}</b> • Menampilkan ${s.jumlahBarang} barang acak.</p>
-        <button class="choice-btn primary" id="btnMulaiCari">🔍 Lihat Barang (${biayaTxt}⚡${s.biayaEnergi})</button>`;
+        <div class="shop-intro-box">
+          <div class="shop-intro-ico">${s.ikon}</div>
+          <p class="mystery-desc">${esc(s.ket)}</p>
+          <div class="mystery-pills" style="max-width:560px">
+            <div class="mystery-pill">${sellerIco} Penjual: <b>${esc(s.penjual.nama)}</b></div>
+            <div class="mystery-pill">📦 Stok: <b>${s.jumlahBarang} Barang</b></div>
+            <div class="mystery-pill">Biaya: <b>${biayaTxt}⚡ ${s.biayaEnergi}</b></div>
+          </div>
+          <button class="shop-cta-gold mystery-cta" id="btnMulaiCari" style="max-width:460px">🔍 Lihat Barang (${biayaTxt}⚡ ${s.biayaEnergi})</button>
+        </div>`;
 
     showOverlay(`
-      <div class="comic-card card-wide">
-        <div class="comic-head">
-          <h3>${s.ikon} ${esc(s.nama)}</h3>
-          <button class="btn-sm" id="btnCloseOverlay">Tutup</button>
+      <div class="comic-card card-wide shop-modal">
+        <div class="shop-head">
+          <h2 class="shop-title">${s.ikon} ${esc(s.nama)}</h2>
+          <button class="shop-close-btn" id="btnCloseOverlay">✕ Tutup</button>
         </div>
-        <div class="comic-body">${body}</div>
+        <div class="shop-body">${body}</div>
       </div>`, "sumber");
 
     $("btnCloseOverlay").onclick = closeOverlay;
@@ -1055,13 +1084,16 @@
   function openBengkelOverlay({ autoStart = true } = {}) {
     if (!state.stok.length) {
       showOverlay(`
-        <div class="comic-card card-md">
-          <div class="comic-head">
-            <h3>🔧 Meja Bengkel &amp; Stok (0/${E.kapStok(state)})</h3>
-            <button class="btn-sm" id="btnCloseOverlay">Tutup</button>
+        <div class="comic-card card-md shop-modal">
+          <div class="shop-head">
+            <h2 class="shop-title">🛠️ Meja Bengkel &amp; Stok (0/${E.kapStok(state)})</h2>
+            <button class="shop-close-btn" id="btnCloseOverlay">✕ Tutup</button>
           </div>
-          <div class="comic-body">
-            <p class="muted" style="margin:4px 0">Stok gudang kosong. Jalan ke kiri menuju <b>Pasar Subuh</b> atau <b>Garage Sale</b> untuk berburu barang!</p>
+          <div class="shop-body">
+            <div class="shop-intro-box">
+              <div class="shop-intro-ico">🛠️</div>
+              <p class="mystery-desc">Stok gudang masih kosong. Jalan ke kiri menuju <b>Pasar Subuh</b> atau <b>Garage Sale</b> untuk berburu barang antik!</p>
+            </div>
           </div>
         </div>`, "bengkel");
       $("btnCloseOverlay").onclick = closeOverlay;
@@ -1171,35 +1203,43 @@
       : `Siap: ${aksi.nama}`;
 
     showOverlay(`
-      <div class="comic-card card-bengkel">
-        <div class="comic-head">
-          <h3>🛠️ Meja Bengkel &amp; Stok (${state.stok.length}/${E.kapStok(state)})</h3>
-          <button class="btn-sm" id="btnCloseOverlay">Tutup</button>
+      <div class="comic-card card-bengkel shop-modal">
+        <div class="shop-head">
+          <h2 class="shop-title">🛠️ Meja Bengkel &amp; Stok (${state.stok.length}/${E.kapStok(state)})</h2>
+          <button class="shop-close-btn" id="btnCloseOverlay">✕ Tutup</button>
         </div>
-        <div class="comic-body">
+        <div class="shop-body">
           ${tabsHtml}
           <div class="bengkel-split">
-            <!-- Kolom 1: Detail Barang & Daftar Aksi -->
+            <!-- Kolom 1: Barang & Tindakan -->
             <div class="bengkel-item-card">
-              <div class="sub-head">
-                <div>
-                  <div class="sub-title-sm" style="font-size:1rem">${t.ikon} ${esc(t.nama)}</div>
-                  <div class="muted">Modal ${E.formatRp(item.hargaBeli)}${t.rapuh ? ` • <span style="color:#b45309;font-weight:700">⚠️ Rapuh</span>` : ""}</div>
+              <div class="bengkel-panel-banner">Barang &amp; Tindakan</div>
+              <div class="bengkel-item-inner">
+                <div class="bengkel-item-row">
+                  <div class="bengkel-thumb-frame">${Art.itemTransparentSvg(t)}</div>
+                  <div style="flex:1;min-width:0">
+                    <div class="shop-item-head">
+                      <div class="shop-item-name" style="font-size:0.95rem">${esc(t.nama)}</div>
+                      ${rarityBadge(t.rarity)}
+                    </div>
+                    <div class="muted" style="margin-top:2px">Modal: ${E.formatRp(item.hargaBeli)}${t.rapuh ? ` • <span style="color:#b45309;font-weight:700">⚠️ Rapuh</span>` : ""}</div>
+                    <div class="muted">Est: ${E.formatRp(est.min)}–${E.formatRp(est.maks)}</div>
+                  </div>
                 </div>
-                ${rarityBadge(t.rarity)}
-              </div>
-              <div class="muted" style="margin-top:2px">Kondisi: <b>${item.kondisi}%</b> • Est: ${E.formatRp(est.min)}–${E.formatRp(est.maks)}</div>
-              <div class="bar-wrap"><div class="bar-fill ${item.kondisi < 35 ? "low" : item.kondisi < 70 ? "mid" : ""}" style="width:${item.kondisi}%"></div></div>
-              ${hasPatina ? `<div class="muted" style="color:var(--danger);font-weight:700">⚠️ Ada Patina Asli: Poles / Repaint menghapusnya!</div>` : ""}
-              <div class="bengkel-action-stack">
-                ${actionStackHtml}
-                <button class="bengkel-act-btn inspect-cta" id="btnInspectStok">🔍 Inspeksi Lanjutan</button>
+                <div class="muted" style="margin-top:2px">🔧 Kondisi: <b>${item.kondisi}%</b></div>
+                <div class="bengkel-cond-bar"><div class="bengkel-cond-fill" style="width:${item.kondisi}%"></div></div>
+                ${hasPatina ? `<div class="muted" style="color:var(--danger);font-weight:700">⚠️ Ada Patina Asli: Poles / Repaint menghapusnya!</div>` : ""}
+                <div class="bengkel-action-stack">
+                  ${actionStackHtml}
+                  <button class="bengkel-act-btn inspect-cta" id="btnInspectStok"><span>🔍</span><span>Inspeksi Lanjutan</span></button>
+                </div>
               </div>
             </div>
 
-            <!-- Kolom 2: Mekanik Timing Bar -->
+            <!-- Kolom 2: Mekanik Perbaikan -->
             <div class="bengkel-mech-card">
               <div class="bengkel-col-title">🔧 Mekanik Perbaikan</div>
+              <div class="bengkel-orn-divider"></div>
               <div class="bengkel-mech-body">
                 <div class="repair-bar-stage">
                   <div class="repair-track-outer">
@@ -1207,14 +1247,14 @@
                   </div>
                   <div class="repair-brackets" style="left:${zona.greenMin}%;width:${zona.greenWidth}%">
                     <span class="repair-br-side"></span>
-                    <span class="repair-spark">✦</span>
+                    <span class="repair-spark">🎯</span>
                     <span class="repair-br-side"></span>
                   </div>
                   <svg viewBox="0 0 24 22" class="repair-needle" id="repairNeedle" style="left:${repairAnim.pos}%">
-                    <polygon points="2,2 22,2 12,20" fill="#4a3520" stroke="#241910" stroke-width="2" stroke-linejoin="round"/>
+                    <polygon points="2,2 22,2 12,20" fill="#d9d2c5" stroke="#4a3520" stroke-width="2.2" stroke-linejoin="round"/>
                   </svg>
                 </div>
-                <div class="repair-target-lbl">Target Sempurna</div>
+                <div class="repair-target-lbl">Target Sempurna ✨</div>
 
                 <button class="repair-stop-btn" id="btnRepairStop" ${!check.ok ? "disabled" : ""}>
                   ${stopBtnText}
@@ -1863,7 +1903,7 @@
     };
   }
 
-  // --- 6. Login/Register Database, Menu Utama & 3 Slot Save ---
+  // --- 6. Akun Pemain (localStorage), Menu Utama & 3 Slot Save ---
   function formatSavedAt(ts) {
     if (!ts) return "";
     const d = new Date(ts);
@@ -1889,52 +1929,47 @@
   }
 
   function openAuthOverlay(tab = "login") {
-    const snap = DB.getSnapshot();
     const isReg = tab === "register";
-
-    const statusBanner = snap.dbOnline
-      ? `<div class="db-banner">🗄️ <b>Database MySQL Aktif:</b> Masuk atau daftar akun agar save game tersimpan di database untuk akunmu sendiri.</div>`
-      : `<div class="db-banner offline">⚠️ <b>Database MySQL Belum Terhubung:</b><br>${esc(snap.dbMessage || "Jalankan Apache & MySQL di XAMPP lalu buka http://localhost/Simulator_Pasar_Loak/")}<div style="margin-top:6px"><button class="btn-sm primary" id="btnRecheckDb" type="button">🔄 Cek Ulang Koneksi DB</button></div></div>`;
 
     showOverlay(`
       <div class="comic-card menu-card">
         <div class="comic-head centered">
-          <span class="sub-title">AKUN PEMAIN &amp; DATABASE</span>
+          <span class="sub-title">AKUN PEMAIN</span>
           <h2>🏺 SIMULATOR PASAR LOAK</h2>
         </div>
         <div class="comic-body">
-          ${statusBanner}
+          <div class="db-banner">💾 <b>Penyimpanan Browser (localStorage):</b> Daftar atau masuk agar progres game tersimpan otomatis di akunmu (3 slot).</div>
           <div class="auth-tabs">
-            <button type="button" class="auth-tab ${!isReg ? "active" : ""}" id="tabLogin" ${!snap.dbOnline ? "disabled" : ""}>🔑 Masuk Akun</button>
-            <button type="button" class="auth-tab ${isReg ? "active" : ""}" id="tabRegister" ${!snap.dbOnline ? "disabled" : ""}>✨ Daftar Baru</button>
+            <button type="button" class="auth-tab ${!isReg ? "active" : ""}" id="tabLogin">🔑 Masuk Akun</button>
+            <button type="button" class="auth-tab ${isReg ? "active" : ""}" id="tabRegister">✨ Daftar Baru</button>
           </div>
 
           <form class="auth-form" id="authForm">
             <div class="auth-field">
               <label for="inpUser">Username</label>
-              <input class="auth-input" id="inpUser" type="text" maxlength="30" placeholder="contoh: budi_antik" autocomplete="username" ${!snap.dbOnline ? "disabled" : ""} required />
+              <input class="auth-input" id="inpUser" type="text" maxlength="30" placeholder="contoh: budi_antik" autocomplete="username" required />
             </div>
             ${
               isReg
                 ? `<div class="auth-field">
                     <label for="inpNama">Nama Panggilan / Nama Lapak (opsional)</label>
-                    <input class="auth-input" id="inpNama" type="text" maxlength="80" placeholder="contoh: Lapak Pak Budi" ${!snap.dbOnline ? "disabled" : ""} />
+                    <input class="auth-input" id="inpNama" type="text" maxlength="80" placeholder="contoh: Lapak Pak Budi" />
                   </div>`
                 : ""
             }
             <div class="auth-field">
               <label for="inpPass">Password</label>
-              <input class="auth-input" id="inpPass" type="password" minlength="4" placeholder="Minimal 4 karakter" autocomplete="${isReg ? "new-password" : "current-password"}" ${!snap.dbOnline ? "disabled" : ""} required />
+              <input class="auth-input" id="inpPass" type="password" minlength="4" placeholder="Minimal 4 karakter" autocomplete="${isReg ? "new-password" : "current-password"}" required />
             </div>
-            <button type="submit" class="choice-btn primary" id="btnAuthSubmit" ${!snap.dbOnline ? "disabled" : ""}>
-              ${isReg ? "✨ Buat Akun & Masuk" : "🔑 Masuk ke Database"}
+            <button type="submit" class="choice-btn primary" id="btnAuthSubmit">
+              ${isReg ? "✨ Buat Akun & Masuk" : "🔑 Masuk Akun"}
             </button>
           </form>
 
           <hr style="border:none;border-top:1.5px dashed #d8cab0;margin:12px 0" />
           <button type="button" class="choice-btn" id="btnPlayGuest">
-            💻 Main Mode Tamu (Simpan di Browser)
-            <span class="choice-sub">Tanpa login — data disimpan lokal di perangkat ini</span>
+            ← Kembali ke Menu Utama
+            <span class="choice-sub">Main langsung sebagai Tamu (save otomatis di browser)</span>
           </button>
         </div>
       </div>`, "auth");
@@ -1943,20 +1978,8 @@
     $("tabRegister").onclick = () => openAuthOverlay("register");
     $("btnPlayGuest").onclick = () => openMainMenuOverlay();
 
-    if ($("btnRecheckDb")) {
-      $("btnRecheckDb").onclick = async () => {
-        $("btnRecheckDb").disabled = true;
-        $("btnRecheckDb").textContent = "⏳ Mengecek...";
-        const next = await DB.checkStatus();
-        showToast(next.dbOnline ? "Database MySQL terhubung!" : next.dbMessage);
-        if (next.dbOnline && next.user) openMainMenuOverlay();
-        else openAuthOverlay(tab);
-      };
-    }
-
     $("authForm").onsubmit = async (e) => {
       e.preventDefault();
-      if (!snap.dbOnline) return;
       const username = $("inpUser").value.trim();
       const password = $("inpPass").value;
       const nama_lengkap = $("inpNama") ? $("inpNama").value.trim() : "";
@@ -1969,13 +1992,17 @@
         : await DB.login({ username, password });
 
       if (res?.ok) {
+        state = E.createInitialState();
+        E.setActiveSlot(1);
+        lastShownMinute = -1;
+        questDismissed = false;
         showToast(res.pesan || "Berhasil masuk!");
         renderTopBar();
         openMainMenuOverlay();
       } else {
         showToast(res?.pesan || "Gagal memproses akun.");
         btn.disabled = false;
-        btn.textContent = isReg ? "✨ Buat Akun & Masuk" : "🔑 Masuk ke Database";
+        btn.textContent = isReg ? "✨ Buat Akun & Masuk" : "🔑 Masuk Akun";
       }
     };
   }
@@ -1989,8 +2016,8 @@
     const anySaved = slots.some((s) => !s.empty);
 
     const accBanner = isAuth
-      ? `<div class="db-banner">👤 Login sebagai <b>@${esc(user.username)}</b>${user.nama_lengkap && user.nama_lengkap !== user.username ? ` (${esc(user.nama_lengkap)})` : ""}<br><span style="font-weight:600">☁️ Save game tersimpan otomatis ke Database MySQL.</span></div>`
-      : `<div class="db-banner offline">💻 <b>Mode Tamu (Browser Lokal):</b> Login ke akun database agar save tersimpan per user di MySQL.</div>`;
+      ? `<div class="db-banner">👤 <b>@${esc(user.username)}</b>${user.nama_lengkap && user.nama_lengkap !== user.username ? ` (${esc(user.nama_lengkap)})` : ""}<br><span style="font-weight:600">💾 Progres tersimpan otomatis di akunmu (localStorage).</span></div>`
+      : `<div class="db-banner">💾 <b>Auto-Save Aktif (3 Slot):</b> Progres otomatis tersimpan di browser perangkat ini.</div>`;
 
     showOverlay(`
       <div class="comic-card menu-card">
@@ -2015,7 +2042,7 @@
               }</span>
             </button>
             <button class="choice-btn" id="btnMenuLoad">
-              📂 Load Save (3 Slot ${isAuth ? "Database" : "Lokal"})
+              📂 Load Save (3 Slot)
               <span class="choice-sub">${anySaved ? "Pilih atau hapus salah satu dari 3 slot" : "Semua slot masih kosong"}</span>
             </button>
             <button class="choice-btn" id="btnMenuNew">
@@ -2025,7 +2052,7 @@
             ${
               isAuth
                 ? `<button class="choice-btn danger" id="btnMenuLogout">🚪 Ganti Akun / Logout (@${esc(user.username)})</button>`
-                : `<button class="choice-btn" id="btnMenuLogin">🔑 Login / Daftar Akun Database</button>`
+                : `<button class="choice-btn" id="btnMenuLogin">🔑 Masuk / Daftar Akun</button>`
             }
           </div>
         </div>
@@ -2053,16 +2080,17 @@
     if ($("btnMenuLogout")) {
       $("btnMenuLogout").onclick = async () => {
         await DB.logout();
+        state = E.createInitialState();
+        E.setActiveSlot(1);
+        lastShownMinute = -1;
+        questDismissed = false;
         renderTopBar();
         showToast("Berhasil keluar dari akun.");
-        openAuthOverlay("login");
+        openMainMenuOverlay();
       };
     }
     if ($("btnMenuLogin")) {
-      $("btnMenuLogin").onclick = async () => {
-        await DB.checkStatus();
-        openAuthOverlay("login");
-      };
+      $("btnMenuLogin").onclick = () => openAuthOverlay("login");
     }
   }
 
@@ -2071,7 +2099,7 @@
     const user = DB.getUser();
     const slots = E.getSlotList();
     const curSlot = E.getActiveSlot();
-    const storageTag = isAuth ? `☁️ DB @${user.username}` : "💻 Lokal";
+    const storageTag = isAuth ? `💾 @${user.username}` : "💾 Lokal";
     const title =
       mode === "new" ? `✨ Pilih Slot Baru (${storageTag})`
       : mode === "save" ? `💾 Save / Load (${storageTag})`
@@ -2134,7 +2162,6 @@
           <button class="btn-sm" id="btnSlotsBack">${fromMenu ? "← Kembali" : "Tutup"}</button>
         </div>
         <div class="comic-body">
-          ${canImportLocal ? `<button class="choice-btn primary" id="btnImportLocal" style="margin-bottom:10px">📥 Impor Save Browser Lokal ke Akun @${esc(user.username)}</button>` : ""}
           <div class="slot-list">${cards}</div>
           ${!fromMenu ? `<button class="choice-btn" id="btnGoMainMenu" style="margin-top:12px">🏠 Kembali ke Menu Utama</button>` : ""}
         </div>
@@ -2145,23 +2172,6 @@
       $("btnGoMainMenu").onclick = async () => {
         await E.saveGame(state, curSlot, { immediate: true });
         openMainMenuOverlay();
-      };
-    }
-
-    if ($("btnImportLocal")) {
-      $("btnImportLocal").onclick = async () => {
-        $("btnImportLocal").disabled = true;
-        $("btnImportLocal").textContent = "⏳ Mengimpor ke Database...";
-        let count = 0;
-        for (let i = 1; i <= 3; i++) {
-          const loc = E.readLocalSlot(i);
-          if (loc) {
-            await DB.queueSaveSlot(i, loc, { immediate: true });
-            count++;
-          }
-        }
-        showToast(`${count} slot berhasil diimpor ke database!`);
-        openSlotsOverlay({ mode, fromMenu });
       };
     }
 
@@ -2205,7 +2215,7 @@
         }
         b.disabled = true;
         await E.saveGame(state, num, { immediate: true });
-        showToast(isAuth ? `Tersimpan ke Database MySQL (Slot ${num})!` : `Tersimpan di browser (Slot ${num})!`);
+        showToast(isAuth ? `Tersimpan untuk @${DB.getUser().username} (Slot ${num})!` : `Tersimpan di browser (Slot ${num})!`);
         openSlotsOverlay({ mode: "save", fromMenu: false });
       };
     });
@@ -2250,14 +2260,8 @@
 
   render();
 
-  // Cek koneksi database & sesi login saat pertama kali dibuka
-  (async () => {
-    const snap = await DB.checkStatus();
-    renderTopBar();
-    if (snap.dbOnline && snap.user) {
-      openMainMenuOverlay();
-    } else {
-      openAuthOverlay("login");
-    }
-  })();
+  // Langsung muat sesi localStorage & buka Menu Utama (tanpa server / PHP / MySQL)
+  DB.checkStatus();
+  renderTopBar();
+  openMainMenuOverlay();
 })();

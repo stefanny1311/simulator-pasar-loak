@@ -1,32 +1,39 @@
 /**
- * SIMULATOR PASAR LOAK - KLIEN DATABASE & AUTENTIKASI USER (db.js)
- * ------------------------------------------------------------------
- * Menghubungkan game dengan REST API PHP + MySQL (api/index.php).
- * - Mendukung Register, Login, Logout multi-user.
- * - Menyimpan & memuat 3 slot save milik masing-masing user di MySQL.
- * - Auto-save ter-debounce (450ms) agar gameplay 60fps tetap mulus,
- *   serta flush instan saat simpan manual, ganti hari, logout, atau tutup tab.
- * - Otomatis fallback ke Mode Tamu (localStorage) jika dibuka lewat file://
- *   atau saat MySQL XAMPP belum dinyalakan.
+ * SIMULATOR PASAR LOAK - PENYIMPANAN AKUN & SAVE GAME LOCALSTORAGE (db.js)
+ * ------------------------------------------------------------------------
+ * 100% berjalan di browser menggunakan localStorage — TANPA PHP, MySQL,
+ * XAMPP, ataupun server/fetch() apa pun.
+ *
+ * Fitur:
+ * - Sistem akun multi-user (Daftar, Login, Logout) tersimpan di localStorage.
+ * - Setiap akun memiliki 3 slot save terpisah (`loak_u_<id>_slot_1..3`).
+ * - Sesi login tetap bertahan saat refresh atau membuka ulang file index.html.
+ * - Auto-save ter-debounce (250ms) + flush instan saat simpan manual,
+ *   ganti hari, logout, atau menutup tab browser (`pagehide`).
+ * - Tetap bisa dimainkan sebagai Tamu (slot lokal `loak_slot_1..3`) dan
+ *   memindahkan save antar perangkat lewat Kode Save / file `.json`.
  */
 window.Loak = window.Loak || {};
 
 window.Loak.DB = (() => {
-  const API_URL = "api/index.php";
+  const USERS_KEY = "loak_local_users_v2";
+  const SESSION_KEY = "loak_local_session_v2";
+  const MAX_SLOTS = 3;
 
-  let dbOnline = null; // null | true | false
-  let dbMessage = "";
   let currentUser = null; // { id, username, nama_lengkap, last_slot, tutorial_done } | null
   let cachedSlots = emptySlots();
   let syncState = "idle"; // idle | saving | saved | error
   const listeners = new Set();
 
-  // Antrean auto-save per slot
   let saveTimer = null;
   let pendingPayload = null; // { slot, stateClone }
 
   function emptySlots() {
     return [1, 2, 3].map((slot) => ({ slot, empty: true, summary: null }));
+  }
+
+  function userSlotKey(userId, slot) {
+    return `loak_u2_${userId}_slot_${slot}`;
   }
 
   function notify() {
@@ -42,149 +49,343 @@ window.Loak.DB = (() => {
     }
   }
 
+  function storageAvailable() {
+    try {
+      const k = "__loak_ls_test__";
+      localStorage.setItem(k, "1");
+      localStorage.removeItem(k);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function randomHex(len = 16) {
+    const chars = "0123456789abcdef";
+    let out = "";
+    if (typeof crypto !== "undefined" && crypto.getRandomValues) {
+      const arr = new Uint8Array(len);
+      crypto.getRandomValues(arr);
+      for (let i = 0; i < len; i++) out += chars[arr[i] & 15];
+      return out;
+    }
+    for (let i = 0; i < len; i++) out += chars[Math.floor(Math.random() * 16)];
+    return out;
+  }
+
+  // Hash password murni JS agar berjalan aman di file:// maupun http/https
+  function hashPassword(password, salt) {
+    const input = `${salt}::loak_sidomulyo::${password}`;
+    let h1 = 0xdeadbeef ^ salt.length;
+    let h2 = 0x41c6ce57 ^ password.length;
+    for (let round = 0; round < 128; round++) {
+      const s = `${round}:${input}:${h1}:${h2}`;
+      for (let i = 0; i < s.length; i++) {
+        const ch = s.charCodeAt(i);
+        h1 = Math.imul(h1 ^ ch, 2654435761);
+        h2 = Math.imul(h2 ^ ch, 1597334677);
+      }
+      h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+      h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    }
+    return `ls1$${(h1 >>> 0).toString(16).padStart(8, "0")}${(h2 >>> 0).toString(16).padStart(8, "0")}`;
+  }
+
+  function readUsers() {
+    try {
+      const raw = localStorage.getItem(USERS_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function writeUsers(users) {
+    try {
+      localStorage.setItem(USERS_KEY, JSON.stringify(users));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function sanitizeUser(u) {
+    if (!u) return null;
+    return {
+      id: String(u.id),
+      username: String(u.username),
+      nama_lengkap: String(u.nama_lengkap || u.username),
+      last_slot: u.last_slot >= 1 && u.last_slot <= MAX_SLOTS ? Number(u.last_slot) : null,
+      tutorial_done: Boolean(u.tutorial_done),
+    };
+  }
+
+  function buildSummary(state) {
+    if (!state || typeof state !== "object") return null;
+    return {
+      hari: Number(state.hari) || 1,
+      waktuMenit: state.waktuMenit ?? 360,
+      uang: Number(state.uang) || 0,
+      utang: Number(state.utang) || 0,
+      reputasi: Number(state.reputasi) || 10,
+      katalogCount: state.katalog && typeof state.katalog === "object" ? Object.keys(state.katalog).length : 0,
+      statusAkhir: state.statusAkhir || null,
+      savedAt: Number(state.savedAt) || 0,
+    };
+  }
+
+  function readUserSlotState(userId, slot) {
+    try {
+      const raw = localStorage.getItem(userSlotKey(userId, slot));
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      const E = window.Loak.Engine;
+      return E?.normalizeState ? E.normalizeState(parsed) : parsed;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function readUserSlots(userId) {
+    if (!userId) return emptySlots();
+    const list = [];
+    for (let i = 1; i <= MAX_SLOTS; i++) {
+      const data = readUserSlotState(userId, i);
+      list.push(
+        data
+          ? { slot: i, empty: false, summary: buildSummary(data) }
+          : { slot: i, empty: true, summary: null }
+      );
+    }
+    return list;
+  }
+
+  function resolveLastSlot(slots, preferred) {
+    if (preferred >= 1 && preferred <= MAX_SLOTS) {
+      if (slots.some((s) => s.slot === preferred && !s.empty)) return preferred;
+    }
+    const any = slots.find((s) => !s.empty);
+    return any ? any.slot : null;
+  }
+
+  function updateUserRecord(userId, patchFn) {
+    const users = readUsers();
+    const idx = users.findIndex((u) => String(u.id) === String(userId));
+    if (idx === -1) return null;
+    patchFn(users[idx]);
+    writeUsers(users);
+    return users[idx];
+  }
+
   function getSnapshot() {
     return {
-      dbOnline,
-      dbMessage,
+      dbOnline: storageAvailable(),
+      dbEngine: "localStorage",
+      dbMessage: storageAvailable()
+        ? "Penyimpanan lokal browser (localStorage) siap digunakan."
+        : "Browser memblokir localStorage. Aktifkan penyimpanan browser agar progres bisa disimpan.",
       user: currentUser,
       slots: cachedSlots,
       syncState,
     };
   }
 
-  async function apiFetch(action, { method = "GET", query = "", body = null, keepalive = false } = {}) {
-    if (window.location.protocol === "file:") {
-      return {
-        ok: false,
-        dbOnline: false,
-        pesan: "Game dibuka lewat file://. Buka lewat http://localhost/Simulator_Pasar_Loak/ (XAMPP) agar terhubung ke database MySQL.",
-      };
-    }
-
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 6000);
+  // Muat sesi akun terakhir langsung dari localStorage (tanpa request jaringan)
+  function hydrateSession() {
     try {
-      const url = `${API_URL}?action=${encodeURIComponent(action)}${query ? `&${query}` : ""}`;
-      const opts = {
-        method,
-        credentials: "same-origin",
-        headers: { Accept: "application/json" },
-        signal: ctrl.signal,
-        keepalive,
-      };
-      if (body !== null) {
-        opts.headers["Content-Type"] = "application/json";
-        opts.body = JSON.stringify(body);
+      const uid = localStorage.getItem(SESSION_KEY);
+      if (!uid) {
+        currentUser = null;
+        cachedSlots = emptySlots();
+        return;
       }
-      const res = await fetch(url, opts);
-      const text = await res.text();
-      let data = null;
-      try {
-        data = JSON.parse(text);
-      } catch (_) {
-        return {
-          ok: false,
-          dbOnline: false,
-          pesan: "Server tidak menjalankan PHP. Pastikan dibuka lewat Apache XAMPP (http://localhost/...).",
-        };
+      const found = readUsers().find((u) => String(u.id) === String(uid));
+      if (!found) {
+        localStorage.removeItem(SESSION_KEY);
+        currentUser = null;
+        cachedSlots = emptySlots();
+        return;
       }
-      return data;
-    } catch (err) {
-      return {
-        ok: false,
-        dbOnline: false,
-        pesan: "Tidak dapat menghubungi server Apache/MySQL XAMPP.",
-      };
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
-  async function checkStatus() {
-    const res = await apiFetch("status");
-    if (res && res.dbOnline) {
-      dbOnline = true;
-      dbMessage = "Terhubung ke MySQL";
-      currentUser = res.user || null;
-      cachedSlots = Array.isArray(res.slots) && res.slots.length === 3 ? res.slots : emptySlots();
-    } else {
-      dbOnline = false;
-      dbMessage = res?.pesan || "Database MySQL belum aktif.";
+      const slots = readUserSlots(found.id);
+      const userObj = sanitizeUser(found);
+      userObj.last_slot = resolveLastSlot(slots, userObj.last_slot);
+      currentUser = userObj;
+      cachedSlots = slots;
+    } catch (_) {
       currentUser = null;
       cachedSlots = emptySlots();
     }
+  }
+
+  function checkStatus() {
+    hydrateSession();
     notify();
-    return getSnapshot();
+    return Promise.resolve(getSnapshot());
   }
 
-  async function register({ username, nama_lengkap = "", password }) {
-    const res = await apiFetch("register", {
-      method: "POST",
-      body: { username, nama_lengkap, password },
-    });
-    if (res?.ok && res.user) {
-      dbOnline = true;
-      currentUser = res.user;
-      cachedSlots = Array.isArray(res.slots) && res.slots.length === 3 ? res.slots : emptySlots();
-      setSyncState("idle");
-      notify();
+  function register({ username, nama_lengkap = "", password }) {
+    flushPendingSave();
+    if (!storageAvailable()) {
+      return Promise.resolve({
+        ok: false,
+        pesan: "Browser memblokir localStorage. Tidak dapat membuat akun.",
+      });
     }
-    return res;
-  }
+    const cleanUser = String(username || "").trim();
+    const cleanNama = String(nama_lengkap || "").trim().slice(0, 80);
+    const cleanPass = String(password || "");
 
-  async function login({ username, password }) {
-    const res = await apiFetch("login", {
-      method: "POST",
-      body: { username, password },
-    });
-    if (res?.ok && res.user) {
-      dbOnline = true;
-      currentUser = res.user;
-      cachedSlots = Array.isArray(res.slots) && res.slots.length === 3 ? res.slots : emptySlots();
-      setSyncState("idle");
-      notify();
+    if (!/^[a-zA-Z0-9_]{3,30}$/.test(cleanUser)) {
+      return Promise.resolve({
+        ok: false,
+        pesan: "Username harus 3–30 karakter (huruf, angka, atau garis bawah _).",
+      });
     }
-    return res;
+    if (cleanPass.length < 4) {
+      return Promise.resolve({
+        ok: false,
+        pesan: "Password minimal 4 karakter.",
+      });
+    }
+
+    const users = readUsers();
+    if (users.some((u) => String(u.username).toLowerCase() === cleanUser.toLowerCase())) {
+      return Promise.resolve({
+        ok: false,
+        pesan: "Username tersebut sudah dipakai. Silakan pilih username lain.",
+      });
+    }
+
+    const salt = randomHex(16);
+    const now = Date.now();
+    const newRecord = {
+      id: `u_${now.toString(36)}_${randomHex(6)}`,
+      username: cleanUser,
+      nama_lengkap: cleanNama || cleanUser,
+      salt,
+      password_hash: hashPassword(cleanPass, salt),
+      last_slot: null,
+      tutorial_done: false,
+      created_at: now,
+      last_login_at: now,
+    };
+
+    users.push(newRecord);
+    if (!writeUsers(users)) {
+      return Promise.resolve({
+        ok: false,
+        pesan: "Gagal menyimpan akun (memori localStorage penuh).",
+      });
+    }
+
+    try { localStorage.setItem(SESSION_KEY, newRecord.id); } catch (_) {}
+    currentUser = sanitizeUser(newRecord);
+    cachedSlots = emptySlots();
+    setSyncState("saved");
+    notify();
+
+    return Promise.resolve({
+      ok: true,
+      pesan: `Akun @${newRecord.username} berhasil dibuat!`,
+      user: currentUser,
+      slots: cachedSlots,
+    });
   }
 
-  async function flushPendingSave(keepalive = false) {
+  function login({ username, password }) {
+    flushPendingSave();
+    if (!storageAvailable()) {
+      return Promise.resolve({
+        ok: false,
+        pesan: "Browser memblokir localStorage. Tidak dapat masuk akun.",
+      });
+    }
+    const cleanUser = String(username || "").trim();
+    const cleanPass = String(password || "");
+
+    if (!cleanUser || !cleanPass) {
+      return Promise.resolve({
+        ok: false,
+        pesan: "Masukkan username dan password.",
+      });
+    }
+
+    const users = readUsers();
+    const idx = users.findIndex((u) => String(u.username).toLowerCase() === cleanUser.toLowerCase());
+    if (idx === -1) {
+      return Promise.resolve({ ok: false, pesan: "Username atau password salah." });
+    }
+    const rec = users[idx];
+    const checkHash = hashPassword(cleanPass, rec.salt || "");
+    if (checkHash !== rec.password_hash) {
+      return Promise.resolve({ ok: false, pesan: "Username atau password salah." });
+    }
+
+    rec.last_login_at = Date.now();
+    writeUsers(users);
+    try { localStorage.setItem(SESSION_KEY, rec.id); } catch (_) {}
+
+    const slots = readUserSlots(rec.id);
+    const userObj = sanitizeUser(rec);
+    userObj.last_slot = resolveLastSlot(slots, userObj.last_slot);
+    currentUser = userObj;
+    cachedSlots = slots;
+    setSyncState("idle");
+    notify();
+
+    return Promise.resolve({
+      ok: true,
+      pesan: `Selamat datang kembali, @${userObj.username}!`,
+      user: currentUser,
+      slots: cachedSlots,
+    });
+  }
+
+  function flushPendingSave() {
     if (saveTimer) {
       clearTimeout(saveTimer);
       saveTimer = null;
     }
-    if (!pendingPayload || !isAuthenticated()) return { ok: true };
-    const { slot, stateClone } = pendingPayload;
-    pendingPayload = null;
-    setSyncState("saving");
-    const res = await apiFetch("save_slot", {
-      method: "POST",
-      body: { slot, state: stateClone },
-      keepalive,
-    });
-    if (res?.ok) {
-      if (Array.isArray(res.slots) && res.slots.length === 3) cachedSlots = res.slots;
-      if (currentUser) currentUser.last_slot = slot;
-      setSyncState("saved");
-    } else {
-      setSyncState("error");
+    if (!pendingPayload) {
+      return Promise.resolve({ ok: true });
     }
-    notify();
-    return res;
+    const { userId, slot, stateClone } = pendingPayload;
+    pendingPayload = null;
+    if (!userId) return Promise.resolve({ ok: false });
+    try {
+      stateClone.savedAt = Date.now();
+      localStorage.setItem(userSlotKey(userId, slot), JSON.stringify(stateClone));
+      updateUserRecord(userId, (u) => {
+        u.last_slot = slot;
+      });
+      if (currentUser && currentUser.id === userId) {
+        currentUser.last_slot = slot;
+        cachedSlots = readUserSlots(userId);
+      }
+      setSyncState("saved");
+      notify();
+      return Promise.resolve({ ok: true, slot, slots: cachedSlots });
+    } catch (_) {
+      setSyncState("error");
+      notify();
+      return Promise.resolve({ ok: false, pesan: "Gagal menyimpan (memori localStorage penuh)." });
+    }
   }
 
-  async function logout() {
-    await flushPendingSave();
-    const res = await apiFetch("logout", { method: "POST" });
+  function logout() {
+    flushPendingSave();
+    try { localStorage.removeItem(SESSION_KEY); } catch (_) {}
     currentUser = null;
     cachedSlots = emptySlots();
     pendingPayload = null;
     setSyncState("idle");
     notify();
-    return res;
+    return Promise.resolve({ ok: true, pesan: "Berhasil keluar dari akun." });
   }
 
   function isAuthenticated() {
-    return Boolean(dbOnline && currentUser && currentUser.id);
+    return Boolean(currentUser && currentUser.id);
   }
 
   function getUser() {
@@ -197,44 +398,27 @@ window.Loak.DB = (() => {
 
   function getLastSlot() {
     if (!currentUser) return null;
-    const pref = currentUser.last_slot;
-    if (pref >= 1 && pref <= 3) {
-      const found = cachedSlots.find((s) => s.slot === pref && !s.empty);
-      if (found) return pref;
-    }
-    const any = cachedSlots.find((s) => !s.empty);
-    return any ? any.slot : null;
-  }
-
-  function updateLocalSlotCache(slot, state) {
-    const now = Date.now();
-    state.savedAt = now;
-    const summary = {
-      hari: state.hari || 1,
-      waktuMenit: state.waktuMenit ?? 360,
-      uang: state.uang ?? 0,
-      utang: state.utang ?? 0,
-      reputasi: state.reputasi ?? 10,
-      katalogCount: Object.keys(state.katalog || {}).length,
-      statusAkhir: state.statusAkhir || null,
-      savedAt: now,
-    };
-    cachedSlots = cachedSlots.map((s) =>
-      s.slot === slot ? { slot, empty: false, summary } : s
-    );
-    if (currentUser) currentUser.last_slot = slot;
+    return resolveLastSlot(cachedSlots, currentUser.last_slot);
   }
 
   function queueSaveSlot(slot, state, { immediate = false } = {}) {
     if (!isAuthenticated()) return Promise.resolve({ ok: false });
-    updateLocalSlotCache(slot, state);
+    const target = Math.max(1, Math.min(MAX_SLOTS, Math.round(Number(slot) || 1)));
+    const now = Date.now();
+    state.savedAt = now;
+    const summary = buildSummary(state);
+    cachedSlots = cachedSlots.map((s) =>
+      s.slot === target ? { slot: target, empty: false, summary } : s
+    );
+    currentUser.last_slot = target;
+
     let stateClone;
     try {
       stateClone = JSON.parse(JSON.stringify(state));
     } catch (_) {
       stateClone = state;
     }
-    pendingPayload = { slot, stateClone };
+    pendingPayload = { userId: currentUser.id, slot: target, stateClone };
     setSyncState("saving");
 
     if (immediate) {
@@ -243,50 +427,60 @@ window.Loak.DB = (() => {
     if (saveTimer) clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
       flushPendingSave();
-    }, 450);
+    }, 250);
     return Promise.resolve({ ok: true, queued: true });
   }
 
-  async function loadSlot(slot) {
-    await flushPendingSave();
-    const res = await apiFetch("load_slot", { query: `slot=${encodeURIComponent(slot)}` });
-    if (res?.ok && res.state) {
-      const E = window.Loak.Engine;
-      const norm = E?.normalizeState ? E.normalizeState(res.state) : res.state;
-      if (norm) {
-        if (E?.setActiveSlot) E.setActiveSlot(slot);
-        if (currentUser) currentUser.last_slot = slot;
-        notify();
-        return { ok: true, state: norm, pesan: res.pesan };
-      }
+  function loadSlot(slot) {
+    flushPendingSave();
+    if (!isAuthenticated()) {
+      return Promise.resolve({ ok: false, pesan: "Silakan login terlebih dahulu." });
     }
-    return { ok: false, pesan: res?.pesan || "Gagal memuat slot dari database." };
+    const target = Math.max(1, Math.min(MAX_SLOTS, Math.round(Number(slot) || 1)));
+    const data = readUserSlotState(currentUser.id, target);
+    if (!data) {
+      return Promise.resolve({ ok: false, pesan: `Slot ${target} masih kosong.` });
+    }
+    const E = window.Loak.Engine;
+    if (E?.setActiveSlot) E.setActiveSlot(target);
+    currentUser.last_slot = target;
+    updateUserRecord(currentUser.id, (u) => {
+      u.last_slot = target;
+    });
+    notify();
+    return Promise.resolve({ ok: true, state: data, pesan: `Slot ${target} berhasil dimuat.` });
   }
 
-  async function deleteSlot(slot) {
-    if (pendingPayload && pendingPayload.slot === slot) {
+  function deleteSlot(slot) {
+    const target = Math.max(1, Math.min(MAX_SLOTS, Math.round(Number(slot) || 1)));
+    if (pendingPayload && pendingPayload.slot === target) {
       pendingPayload = null;
       if (saveTimer) {
         clearTimeout(saveTimer);
         saveTimer = null;
       }
     }
-    const res = await apiFetch("delete_slot", {
-      method: "POST",
-      body: { slot },
-    });
-    if (res?.ok) {
-      cachedSlots = Array.isArray(res.slots) && res.slots.length === 3 ? res.slots : emptySlots();
-      if (currentUser) currentUser.last_slot = res.lastSlot ?? null;
-      notify();
+    if (!isAuthenticated()) {
+      return Promise.resolve({ ok: false, pesan: "Belum login." });
     }
-    return res;
+    try { localStorage.removeItem(userSlotKey(currentUser.id, target)); } catch (_) {}
+    cachedSlots = readUserSlots(currentUser.id);
+    const nextLast = resolveLastSlot(cachedSlots, currentUser.last_slot === target ? null : currentUser.last_slot);
+    currentUser.last_slot = nextLast;
+    updateUserRecord(currentUser.id, (u) => {
+      u.last_slot = nextLast;
+    });
+    notify();
+    return Promise.resolve({ ok: true, slots: cachedSlots, lastSlot: nextLast });
   }
 
-  async function markTutorialDone() {
-    if (currentUser) currentUser.tutorial_done = true;
-    if (!isAuthenticated()) return;
-    await apiFetch("set_tutorial", { method: "POST", body: { done: 1 } });
+  function markTutorialDone() {
+    if (!isAuthenticated()) return Promise.resolve({ ok: false });
+    currentUser.tutorial_done = true;
+    updateUserRecord(currentUser.id, (u) => {
+      u.tutorial_done = true;
+    });
+    return Promise.resolve({ ok: true });
   }
 
   function onChange(fn) {
@@ -294,12 +488,15 @@ window.Loak.DB = (() => {
     return () => listeners.delete(fn);
   }
 
-  // Pastikan antrean save terkirim jika pemain menutup/me-refresh tab browser
+  // Simpan antrean save secara instan saat menutup / me-refresh halaman
   window.addEventListener("pagehide", () => {
     if (pendingPayload && isAuthenticated()) {
-      flushPendingSave(true);
+      flushPendingSave();
     }
   });
+
+  // Inisialisasi sesi seketika saat script dimuat
+  hydrateSession();
 
   return {
     checkStatus,
