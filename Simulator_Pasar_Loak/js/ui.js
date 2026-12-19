@@ -26,6 +26,22 @@
   const TUTORIAL_KEY = "simulator_pasar_loak_tutorial_v2";
   let questDismissed = false;
   let lastShownMinute = -1;
+  // Anti-spam Panggil Pelanggan: jika klik 3x berturut-turut dalam 6 detik -> jeda 10 detik
+  let callSpamTimestamps = [];
+  let callCooldownUntil = 0;
+  let callCooldownTimer = null;
+
+  function stopCallCooldownTimer() {
+    if (callCooldownTimer) {
+      clearInterval(callCooldownTimer);
+      callCooldownTimer = null;
+    }
+  }
+
+  function getCallCooldownSec() {
+    const rem = callCooldownUntil - Date.now();
+    return rem > 0 ? Math.ceil(rem / 1000) : 0;
+  }
 
   const $ = (id) => document.getElementById(id);
   const esc = (s) =>
@@ -41,6 +57,7 @@
 
   function showOverlay(html, kind = null) {
     stopRepairLoop();
+    stopCallCooldownTimer();
     $("overlay").innerHTML = html;
     $("overlay").classList.toggle("night-eval-mode", kind === "eval");
     $("overlay").classList.remove("hidden");
@@ -55,6 +72,7 @@
 
   function closeOverlay() {
     stopRepairLoop();
+    stopCallCooldownTimer();
     $("overlay").classList.add("hidden");
     $("overlay").classList.remove("night-eval-mode");
     $("overlay").innerHTML = "";
@@ -171,38 +189,195 @@
     return E.formatRp(n);
   }
 
-  // --- Render Top Bar & Bottom Phase Dock ---
+  function repRankTitle(lv) {
+    if (lv >= 5) return "Maestro Antik";
+    if (lv === 4) return "Juragan Loak";
+    if (lv === 3) return "Kurator Andal";
+    if (lv === 2) return "Pemburu Antik";
+    return "Pedagang Pemula";
+  }
+
+  // --- Render Top Bar (Gaya Kayu Antik & Kuningan) & Bottom Phase Dock ---
   function renderTopBar() {
     const repLv = Math.max(1, Math.floor(state.reputasi / 15) + 1);
     const stars = "⭐".repeat(Math.min(5, repLv));
-    const cicil = formatShortRp(D.CONFIG.JUMLAH_CICILAN);
+    const rankName = repRankTitle(repLv);
     const tutup = E.isTutupMalam(state);
     const jamTxt = E.formatJam(state.waktuMenit ?? D.CONFIG.JAM_BUKA_MENIT);
+    const eMax = E.energiMaks(state);
+    const eSegs = Math.min(10, eMax);
+    const eFilled = Math.round((Math.max(0, state.energi) / Math.max(1, eMax)) * eSegs);
 
-    let dbPill = `<span class="user-pill db-ok" title="Auto-save aktif di browser ini (3 slot)">💾 Auto-Save</span>`;
+    let userInner = `<span class="hud-user-inner" title="Auto-save aktif di browser ini (3 slot)">💾 Auto-Save</span>`;
     if (DB?.isAuthenticated()) {
       const snap = DB.getSnapshot();
       const cls = snap.syncState === "saving" ? "db-saving" : snap.syncState === "error" ? "db-err" : "db-ok";
       const ico = snap.syncState === "saving" ? "⏳" : snap.syncState === "error" ? "⚠️" : "💾";
-      dbPill = `<span class="user-pill ${cls}" title="Akun @${esc(snap.user.username)} (tersimpan di browser)">👤 @${esc(snap.user.username)} ${ico}</span>`;
+      userInner = `<span class="hud-user-inner ${cls}" title="Akun @${esc(snap.user.username)} (tersimpan di browser)">👤 @${esc(snap.user.username)} ${ico}</span>`;
     }
 
+    const watchSvg = `<svg class="hud-watch-svg" viewBox="0 0 36 40" aria-hidden="true">
+      <rect x="14" y="2" width="8" height="4" rx="1.5" fill="#d9a648" stroke="#3b200e" stroke-width="1.6"/>
+      <circle cx="18" cy="22" r="14" fill="#d9a648" stroke="#3b200e" stroke-width="2"/>
+      <circle cx="18" cy="22" r="10.5" fill="#fbf3df" stroke="#6d4723" stroke-width="1.3"/>
+      <line x1="18" y1="22" x2="18" y2="15" stroke="#3b200e" stroke-width="2" stroke-linecap="round"/>
+      <line x1="18" y1="22" x2="23" y2="24" stroke="#3b200e" stroke-width="1.8" stroke-linecap="round"/>
+      <circle cx="18" cy="22" r="1.6" fill="#3b200e"/>
+    </svg>`;
+
     $("topLeft").innerHTML = `
-      <span class="brand-title-txt">SIMULATOR PASAR LOAK <span class="sep">|</span></span> HARI ${state.hari}
-      <span class="clock-pill ${tutup ? "closed" : ""}">${tutup ? "🌙" : "🕐"} ${jamTxt} WIB • ${tutup ? "TUTUP" : "BUKA"}</span>
-      ${dbPill}
+      <div class="hud-brand brand-title-txt"><span>SIMULATOR</span><span>PASAR LOAK</span></div>
+      <span class="hud-day-plaque">HARI ${state.hari}</span>
+      <div class="hud-clock-box">
+        ${watchSvg}
+        <span class="hud-clock-time">${jamTxt} WIB</span>
+        <span class="hud-status-pill ${tutup ? "closed" : ""}"><span class="hud-dot"></span> ${tutup ? "TUTUP" : "BUKA"}</span>
+      </div>
+      <div class="hud-user-leather">${userInner}</div>
     `;
+
     const denda = formatShortRp(D.CONFIG.DENDA_UTANG || D.CONFIG.JUMLAH_CICILAN);
     const sisaHari = E.sisaHariJatuhTempo(state);
+    const lunas = Boolean(state.utangLunas || state.utang <= 0);
+    const segsHtml = Array.from({ length: eSegs }, (_, i) => `<span class="hud-eseg ${i < eFilled ? "on" : ""}"></span>`).join("");
+
+    const debtCardHtml = lunas
+      ? `<button type="button" class="hud-card hud-debt-paid hud-clickable" id="btnHudDebt" title="Utang warisan sudah lunas! Klik untuk info">
+          <span class="hud-card-ico">✅</span>
+          <div class="hud-card-txt">
+            <b class="hud-card-val paid-val">LUNAS ✓</b>
+            <span class="hud-card-sub paid-sub">Bebas Utang ⓘ</span>
+          </div>
+        </button>`
+      : `<button type="button" class="hud-card hud-debt hud-clickable" id="btnHudDebt" title="Klik untuk melihat penjelasan aturan Utang Warisan">
+          <span class="hud-card-ico">📄</span>
+          <div class="hud-card-txt">
+            <b class="hud-card-val debt-val">Utang: ${E.formatRp(state.utang)}</b>
+            <span class="hud-card-sub">+${denda}/7hr • ${sisaHari}h <span style="opacity:.75">ⓘ</span></span>
+          </div>
+        </button>`;
+
     $("topRight").innerHTML = `
-      <span>Uang: <b>${E.formatRp(state.uang)}</b></span>
-      <span class="sep">|</span>
-      <span class="debt-text" title="Cicil minimal ${E.formatRp(D.CONFIG.JUMLAH_CICILAN)} dalam ${sisaHari} hari agar utang tidak bertambah +${E.formatRp(D.CONFIG.DENDA_UTANG || D.CONFIG.JUMLAH_CICILAN)}">Utang: ${E.formatRp(state.utang)} (+${denda}/7hr • ${sisaHari}h)</span>
-      <span class="sep">|</span>
-      <span>Energi: <b>${state.energi}/${E.energiMaks(state)} ⚡</b></span>
-      <span class="sep">|</span>
-      <span>Reputasi: ${stars} (Level ${repLv})</span>
+      <div class="hud-card hud-money">
+        <span class="hud-card-ico">💰</span>
+        <div class="hud-card-txt">
+          <span class="hud-card-lbl">Uang:</span>
+          <b class="hud-card-val">${E.formatRp(state.uang)}</b>
+        </div>
+      </div>
+      ${debtCardHtml}
+      <div class="hud-card hud-energy">
+        <span class="hud-card-ico">⚡</span>
+        <div class="hud-card-txt">
+          <b class="hud-card-lbl-strong">Energi: ${state.energi}/${eMax} ⚡</b>
+          <div class="hud-energy-segs">${segsHtml}</div>
+        </div>
+      </div>
+      <div class="hud-card hud-rep">
+        <div class="hud-card-txt" style="align-items:center">
+          <b class="hud-card-lbl-strong">Reputasi: ${stars}</b>
+          <span class="hud-rep-rank">Level ${repLv}: ${rankName}</span>
+        </div>
+      </div>
     `;
+    const debtBtn = $("btnHudDebt");
+    if (debtBtn) debtBtn.onclick = openDebtInfoOverlay;
+  }
+
+  function openDebtInfoOverlay() {
+    const lunas = Boolean(state.utangLunas || state.utang <= 0);
+    const sisaHari = E.sisaHariJatuhTempo(state);
+    const interval = D.CONFIG.INTERVAL_CICILAN;
+    const minCicil = Math.min(state.utang, D.CONFIG.JUMLAH_CICILAN);
+    const denda = D.CONFIG.DENDA_UTANG || D.CONFIG.JUMLAH_CICILAN;
+    const tercicil = state.cicilanPeriodeIni || 0;
+    const kurang = Math.max(0, minCicil - tercicil);
+    const tunggakan = state.gagalCicilan || 0;
+    const maksTunggakan = D.CONFIG.MAKS_GAGAL_CICILAN;
+
+    showOverlay(`
+      <div class="comic-card card-md shop-modal" style="width:min(580px,94vw)">
+        <div class="shop-head">
+          <h2 class="shop-title">${lunas ? "✅ Status Utang Warisan — LUNAS" : "📄 Info Utang Warisan"}</h2>
+          <button class="shop-close-btn" id="btnCloseOverlay">✕ Tutup</button>
+        </div>
+        <div class="shop-body">
+          ${
+            lunas
+              ? `<div class="alert" style="background:#e7f6ec;border-color:#2f855a;color:#1c5b37;margin-bottom:12px">
+                  <b>🏆 Utang Warisan LUNAS ✓</b><br>
+                  Lapak Sidomulyo kini sepenuhnya milikmu! Tidak ada lagi cicilan maupun bunga harian. Terus berburu barang langka &amp; kumpulkan uang sebanyak-banyaknya menjelang ekspansi <b>Season 2</b>!
+                </div>`
+              : `<div class="stat-row"><span>Sisa Utang Warisan</span><b style="color:var(--danger)">${E.formatRp(state.utang)}</b></div>
+                 <div class="stat-row"><span>Sudah Tercicil Periode Ini</span><b style="color:var(--ok)">${E.formatRp(tercicil)} / ${E.formatRp(minCicil)}</b></div>
+                 <div class="stat-row"><span>Sisa Tenggat (<b>${sisaHari}h</b>)</span><b style="color:${sisaHari <= 2 ? "var(--danger)" : "inherit"}">${sisaHari} hari lagi</b></div>
+                 <div class="stat-row"><span>Catatan Tunggakan</span><b>${tunggakan}/${maksTunggakan}</b></div>`
+          }
+
+          <div class="alert ${!lunas && kurang > 0 && sisaHari <= 2 ? "danger" : ""}" style="margin:12px 0;line-height:1.5">
+            <b>Apa arti tulisan di kotak merah atas?</b>
+            <ul style="margin:6px 0 0 18px;padding:0">
+              <li><b>Utang (${E.formatRp(lunas ? 0 : state.utang)})</b>: Target utama Season 1. Lunasi sampai <b>Rp0</b> untuk membebaskan lapakmu dari utang, lalu lanjutkan berdagang untuk mengumpulkan uang sebanyak-banyaknya!</li>
+              <li><b>+${formatShortRp(denda)}/${interval}hr</b>: Setiap <b>${interval} hari</b>, kamu wajib mencicil minimal <b>${E.formatRp(D.CONFIG.JUMLAH_CICILAN)}</b>. Jika lewat ${interval} hari belum mencicil, utangmu otomatis bertambah <b>+${E.formatRp(denda)}</b> (bunga/denda).</li>
+              <li><b>${sisaHari}h</b>: Sisa waktu <b>${sisaHari} hari lagi</b> sebelum batas ${interval} hari berakhir.</li>
+              <li><b>Catatan Tunggakan (${tunggakan}/${maksTunggakan})</b>: Jika menunggak sebanyak <b>${maksTunggakan} kali</b>, kamu akan terkena sanksi penagih utang (denda uang atau penyitaan sebagian barang/stok dan reputasi turun), lalu hitungan tunggakan direset agar kamu tetap bisa lanjut berjualan.</li>
+            </ul>
+          </div>
+
+          <button class="shop-cta-gold mystery-cta" id="btnDebtGoKasir">${lunas ? "📒 Buka Evaluasi & Upgrade" : "📒 Bayar Cicilan di Kasir & Evaluasi"}</button>
+        </div>
+      </div>`);
+
+    $("btnCloseOverlay").onclick = closeOverlay;
+    $("btnDebtGoKasir").onclick = () => openKasirOverlay();
+  }
+
+  function openUtangLunasOverlay() {
+    showOverlay(`
+      <div class="comic-card card-md shop-modal" style="width:min(540px,94vw)">
+        <div class="shop-head">
+          <h2 class="shop-title">🏆 UTANG WARISAN LUNAS!</h2>
+          <button class="shop-close-btn" id="btnCloseOverlay">✕ Tutup</button>
+        </div>
+        <div class="shop-body" style="text-align:center">
+          <div style="font-size:3rem;margin:4px 0 8px">🎉🏪✨</div>
+          <p style="font-size:0.98rem;line-height:1.55;color:#2b1a0c;margin:0 0 16px">
+            <b>Selamat! Lapak Sidomulyo kini sepenuhnya milikmu.</b><br>
+            Terus berburu barang langka, restorasi, dan kumpulkan uang sebanyak-banyaknya!<br>
+            <span class="muted">(Ekspansi Kota &amp; Pedesaan hadir di Season 2).</span>
+          </p>
+          <button class="shop-cta-gold mystery-cta" id="btnLanjutKumpul">💰 Lanjut Main &amp; Kumpulkan Uang</button>
+        </div>
+      </div>`);
+    $("btnCloseOverlay").onclick = closeOverlay;
+    $("btnLanjutKumpul").onclick = closeOverlay;
+  }
+
+  function openSanksiPenagihOverlay(sanksi) {
+    const rincian = [];
+    if (sanksi.dendaKas > 0) rincian.push(`<li>Denda uang tunai: <b style="color:var(--danger)">-${E.formatRp(sanksi.dendaKas)}</b></li>`);
+    if (sanksi.barangDisita) rincian.push(`<li>Penyitaan 1 barang: <b style="color:var(--danger)">${esc(sanksi.barangDisita)}</b></li>`);
+    if (sanksi.repTurun > 0) rincian.push(`<li>Penurunan reputasi: <b style="color:var(--danger)">-${sanksi.repTurun} Reputasi</b></li>`);
+
+    showOverlay(`
+      <div class="comic-card card-md shop-modal" style="width:min(540px,94vw)">
+        <div class="shop-head">
+          <h2 class="shop-title">🚨 Sanksi Penagih Utang</h2>
+          <button class="shop-close-btn" id="btnCloseOverlay">✕ Tutup</button>
+        </div>
+        <div class="shop-body">
+          <div class="alert danger" style="margin-bottom:12px">
+            Kamu menunggak cicilan sebanyak <b>${D.CONFIG.MAKS_GAGAL_CICILAN} kali</b>! Penagih utang datang menagih sanksi ke lapakmu:
+            <ul style="margin:6px 0 0 18px;padding:0">${rincian.join("") || "<li>Peringatan keras dari penagih utang.</li>"}</ul>
+          </div>
+          <p class="muted" style="margin:0 0 14px">
+            Catatan tunggakan sudah direset ke <b>0/${D.CONFIG.MAKS_GAGAL_CICILAN}</b> agar kamu tetap bisa lanjut berjualan!
+          </p>
+          <button class="shop-cta-gold mystery-cta" id="btnSanksiOk">💪 Lanjut Berjualan</button>
+        </div>
+      </div>`);
+    $("btnCloseOverlay").onclick = closeOverlay;
+    $("btnSanksiOk").onclick = closeOverlay;
   }
 
   function renderPhaseDock() {
@@ -241,7 +416,6 @@
     renderTopBar();
     renderPhaseDock();
     renderQuestBanner();
-    if (state.statusAkhir) openEndingOverlay();
   }
 
   // --- Banner Pemandu (Tutorial hanya Hari #1; notif tutup malam muncul setiap hari) ---
@@ -324,8 +498,8 @@
           Kamu mewarisi lapak kecil beserta modal <b>${E.formatRp(D.CONFIG.UANG_AWAL)}</b> dan <b>utang ${E.formatRp(D.CONFIG.UTANG_AWAL)}</b>.</p>
         </div>`,
       body: `<ul class="tut-list">
-          <li><b>Menang:</b> Lunasi seluruh utang warisan dengan cara beli murah, perbaiki, lalu jual lebih mahal.</li>
-          <li><b>Bangkrut (Kalah):</b> Gagal membayar cicilan wajib sebanyak <b>${D.CONFIG.MAKS_GAGAL_CICILAN} kali</b>.</li>
+          <li><b>Target Season 1:</b> Lunasi utang warisan sampai <b>Rp0</b> agar lapakmu bebas utang, lalu terus kumpulkan uang sebanyak-banyaknya!</li>
+          <li><b>Tunggakan (${D.CONFIG.MAKS_GAGAL_CICILAN}×):</b> Kamu akan terkena sanksi penagih utang (denda/sita 1 barang &amp; reputasi turun), lalu tunggakan direset agar tetap bisa lanjut berjualan.</li>
           <li><i>Panduan misi aktif hanya muncul di <b>Hari #1</b>. Kamu bisa membuka buku panduan ini kapan saja lewat tombol <b>❓</b>.</i></li>
         </ul>`,
     },
@@ -395,7 +569,7 @@
         </div>`,
       body: `<ul class="tut-list">
           <li><b>🔧 Meja Bengkel:</b> Pilih aksi (<i>Bersihkan, Poles, Perbaiki, Repaint</i>) lalu tekan <b>Hentikan! (Spasi)</b> tepat saat jarum berada di <b>zona hijau (Target Sempurna)</b>! Barang <b>⚠️ Rapuh</b> memiliki zona hijau lebih sempit. <b>Hati-hati:</b> <i>Poles</i> &amp; <i>Repaint</i> menghapus <b>Patina Asli</b> yang mahal!</li>
-          <li><b>🏪 Etalase Kamu:</b> Pajang barang dari stok dan tentukan harga jual. Lalu klik <b>📣 Panggil Pelanggan (+25 mnt)</b> untuk mengundang pembeli datang melihat barangmu.</li>
+          <li><b>🏪 Etalase Kamu:</b> Pajang barang dari stok dan tentukan harga jual. Lalu klik <b>📣 Panggil Pelanggan</b> (gratis energi &amp; tidak menambah jam; jika di-spam 3× berturut-turut akan ada jeda 10 detik).</li>
           <li><b>Status Pengunjung:</b> Setiap orang punya status <b>🪙 Miskin</b> (anggaran kecil, tawar keras), <b>💵 Menengah</b> (anggaran sedang), atau <b>💎 Orang Kaya</b> (berani beli mahal &amp; sering langsung beli). Naikkan <b>Reputasi ⭐</b> agar lebih banyak Orang Kaya datang!</li>
           <li><b>Tawaran &amp; Negosiasi:</b> Pembeli tidak akan langsung mengambil barang tanpa izin — mereka akan <b>bertanya</b> atau <b>menawar</b> dulu. Kamu bisa <i>Lepas</i>, <i>Tawar Halus</i>, <i>Ceritakan Sejarah (+Reputasi)</i>, <i>Harga Pas</i>, atau <i>Bungkus Rapi (Rp5rb, +Sabar)</i>!</li>
         </ul>`,
@@ -1459,14 +1633,20 @@
         <div class="et-body">
           <div class="et-cta-wrap">
             <div class="et-brass-rail"></div>
-            <button class="et-call-btn" id="btnBukaLapak" ${tutup || !state.etalase.length ? "disabled" : ""}>
-              ${tutup ? `🌙 ETALASE TUTUP (${E.formatJam(E.jamTutupMaks(state))} WIB)` : "📣 PANGGIL PELANGGAN (+25 mnt)"}
+            <button class="et-call-btn" id="btnBukaLapak" ${tutup || !state.etalase.length || getCallCooldownSec() > 0 ? "disabled" : ""}>
+              ${
+                tutup
+                  ? `🌙 ETALASE TUTUP (${E.formatJam(E.jamTutupMaks(state))} WIB)`
+                  : getCallCooldownSec() > 0
+                  ? `⏳ JEDA SPAM (${getCallCooldownSec()} dtk)`
+                  : "📣 PANGGIL PELANGGAN"
+              }
             </button>
             <div class="et-ribbon">
               ${
                 tutup
                   ? "Sudah malam! Pergi ke Kasir & Tidur untuk evaluasi dan lanjut besok pukul 06:00 WIB."
-                  : `Panggil pelanggan untuk melihat barang! Gratis energi sebelum ${E.formatJam(E.jamTutupMaks(state))} WIB.`
+                  : `Bebas panggil pelanggan tanpa menambah jam! (Spam 3× berturut-turut = jeda 10 detik)`
               }
             </div>
           </div>
@@ -1488,9 +1668,53 @@
       </div>`, "etalase");
 
     $("btnCloseOverlay").onclick = closeOverlay;
+
+    const syncCallCooldownBtn = () => {
+      const btn = $("btnBukaLapak");
+      if (!btn || activeOverlayKind !== "etalase") {
+        stopCallCooldownTimer();
+        return;
+      }
+      if (E.isTutupMalam(state)) {
+        stopCallCooldownTimer();
+        return;
+      }
+      const sec = getCallCooldownSec();
+      if (sec > 0) {
+        btn.disabled = true;
+        btn.textContent = `⏳ JEDA SPAM (${sec} dtk)`;
+      } else {
+        stopCallCooldownTimer();
+        btn.disabled = !state.etalase.length;
+        btn.textContent = "📣 PANGGIL PELANGGAN";
+      }
+    };
+
+    if (getCallCooldownSec() > 0) {
+      callCooldownTimer = setInterval(syncCallCooldownBtn, 250);
+    }
+
     $("btnBukaLapak").onclick = () => {
+      const remSec = getCallCooldownSec();
+      if (remSec > 0) {
+        showToast(`⏳ Tunggu ${remSec} detik sebelum memanggil pelanggan lagi!`);
+        return;
+      }
       const res = E.panggilPelanggan(state);
-      showToast(res.pesan);
+      const now = Date.now();
+      let toastMsg = res.pesan;
+
+      if (res.ok) {
+        callSpamTimestamps = callSpamTimestamps.filter((ts) => now - ts <= 6000);
+        callSpamTimestamps.push(now);
+        if (callSpamTimestamps.length >= 3) {
+          callCooldownUntil = now + 10000;
+          callSpamTimestamps = [];
+          toastMsg = `${res.pesan} | ⏳ Spam 3× terdeteksi — jeda 10 detik.`;
+        }
+      }
+
+      showToast(toastMsg);
       state.fase = "sore";
       E.saveGame(state);
       render();
@@ -1671,6 +1895,7 @@
         </div>`;
     }).join("");
 
+    const lunas = Boolean(state.utangLunas || state.utang <= 0);
     const defaultCicil = Math.max(10000, Math.min(state.uang, state.utang, Math.max(50000, targetCicil - tercicil)));
 
     showOverlay(`
@@ -1696,7 +1921,7 @@
             <div class="eval-status-pill">
               <span>Kas: <b style="color:var(--ok)">${E.formatRp(state.uang)}</b></span>
               <span class="sep">|</span>
-              <span>Utang: <b style="color:var(--danger)">${E.formatRp(state.utang)}</b></span>
+              <span>Utang: <b style="color:${lunas ? "var(--ok)" : "var(--danger)"}">${lunas ? "LUNAS ✓" : E.formatRp(state.utang)}</b></span>
               <span class="sep">|</span>
               <span>Reputasi: ${stars} <span style="color:${repGain >= 0 ? "var(--ok)" : "var(--danger)"}">(${repGain >= 0 ? "+" : ""}${repGain} Rep)</span></span>
             </div>
@@ -1718,20 +1943,28 @@
                 <div class="eval-sum-row"><span>Cicilan Utang Warisan:</span><span style="color:var(--danger)">-${E.formatRp(cicilanDibayar)}</span></div>
               </div>
 
-              <div class="eval-debt-box">
-                <div class="eval-debt-meta">
-                  🏦 Tenggat Utang: <b style="color:${sisaHari <= 2 ? "var(--danger)" : "inherit"}">${sisaHari} hari lagi</b> (tercicil <b>${formatShortRp(tercicil)}</b>/${formatShortRp(targetCicil)}; lewat ${D.CONFIG.INTERVAL_CICILAN} hari <b>+${formatShortRp(denda)}</b> • tunggakan ${state.gagalCicilan || 0}/${D.CONFIG.MAKS_GAGAL_CICILAN})
-                </div>
-                <div class="custom-offer">
-                  <input type="number" id="inputCicil" value="${defaultCicil}" step="50000" min="10000" />
-                  <button class="btn-sm primary" id="btnBayarUtang" ${state.uang <= 0 || state.utang <= 0 ? "disabled" : ""}>Bayar</button>
-                </div>
-                ${
-                  butuhDarurat
-                    ? `<button class="choice-btn" id="btnPinjamDarurat" style="padding:6px 10px;font-size:0.78rem">🪙 Pinjam Modal Darurat (+Rp150.000 Uang, +Rp200.000 Utang)</button>`
-                    : ""
-                }
-              </div>
+              ${
+                lunas
+                  ? `<div class="eval-debt-box" style="background:#e7f6ec;border-color:#2f855a">
+                      <div class="eval-debt-meta" style="color:#1c5b37;text-align:center">
+                        ✅ <b>Utang Warisan LUNAS ✓</b> — Bebas bunga &amp; cicilan! Kumpulkan uang sebanyak-banyaknya untuk Season 2.
+                      </div>
+                    </div>`
+                  : `<div class="eval-debt-box">
+                      <div class="eval-debt-meta">
+                        🏦 Tenggat Utang: <b style="color:${sisaHari <= 2 ? "var(--danger)" : "inherit"}">${sisaHari} hari lagi</b> (tercicil <b>${formatShortRp(tercicil)}</b>/${formatShortRp(targetCicil)}; lewat ${D.CONFIG.INTERVAL_CICILAN} hari <b>+${formatShortRp(denda)}</b> • tunggakan ${state.gagalCicilan || 0}/${D.CONFIG.MAKS_GAGAL_CICILAN})
+                      </div>
+                      <div class="custom-offer">
+                        <input type="number" id="inputCicil" value="${defaultCicil}" step="50000" min="10000" />
+                        <button class="btn-sm primary" id="btnBayarUtang" ${state.uang <= 0 || state.utang <= 0 ? "disabled" : ""}>Bayar</button>
+                      </div>
+                      ${
+                        butuhDarurat
+                          ? `<button class="choice-btn" id="btnPinjamDarurat" style="padding:6px 10px;font-size:0.78rem">🪙 Pinjam Modal Darurat (+Rp150.000 Uang, +Rp200.000 Utang)</button>`
+                          : ""
+                      }
+                    </div>`
+              }
 
               <div class="eval-net-stamp ${untungBersih < 0 ? "neg" : ""}">
                 UNTUNG BERSIH HARI INI: ${untungBersih >= 0 ? "+" : ""}${E.formatRp(untungBersih)} ${untungBersih >= 0 ? "🎉" : "⚠️"}
@@ -1754,7 +1987,7 @@
 
         <div class="eval-footer">
           <div class="eval-target-pill">
-            🎯 Target Hari ${state.hari + 1}: Berburu Barang di Pasar Subuh (${jamBukaBesok} WIB) • Tenggat Utang ${sisaHari} Hari
+            🎯 Target Hari ${state.hari + 1}: Berburu Barang di Pasar Subuh (${jamBukaBesok} WIB)${lunas ? " • Kumpulkan Kekayaan Season 1" : ` • Tenggat Utang ${sisaHari} Hari`}
           </div>
           <button class="eval-next-btn" id="btnLanjutHari">
             <span>
@@ -1767,13 +2000,16 @@
       </div>`, "eval");
 
     $("btnCloseOverlay").onclick = closeOverlay;
-    $("btnBayarUtang").onclick = () => {
-      const res = E.bayarUtang(state, $("inputCicil").value);
-      showToast(res.pesan);
-      E.saveGame(state);
-      render();
-      if (!state.statusAkhir) openKasirOverlay();
-    };
+    if ($("btnBayarUtang")) {
+      $("btnBayarUtang").onclick = () => {
+        const res = E.bayarUtang(state, $("inputCicil").value);
+        showToast(res.pesan);
+        E.saveGame(state);
+        render();
+        if (res.tampilPopupLunas) openUtangLunasOverlay();
+        else openKasirOverlay();
+      };
+    }
     if ($("btnPinjamDarurat")) {
       $("btnPinjamDarurat").onclick = () => {
         const res = E.pinjamDarurat(state);
@@ -1799,6 +2035,7 @@
       world.resetPosition();
       world.spawnAmbientWalkers();
       render();
+      if (res.sanksiPenagih) openSanksiPenagihOverlay(res.sanksiPenagih);
     };
   }
 

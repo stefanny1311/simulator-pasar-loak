@@ -46,6 +46,8 @@ window.Loak.Engine = (() => {
       waktuMenit: C.JAM_BUKA_MENIT, // mulai 06:00 WIB (360)
       uang: C.UANG_AWAL,
       utang: C.UTANG_AWAL,
+      utangLunas: false,
+      sudahPopupLunas: false,
       hariTanpaCicil: 0,
       cicilanPeriodeIni: 0,
       gagalCicilan: 0,
@@ -721,13 +723,12 @@ window.Loak.Engine = (() => {
     if (state.sore.log.length > 25) state.sore.log.length = 25;
     if (state.etalase.length === 0) state.sore.sudahBuka = false;
 
-    const { baruTutup } = majukanWaktu(state, 25);
     const ringkas = tawaranBaru
       ? ` — ${tawaranBaru} pelanggan ingin bertanya/menawar!`
       : " — mereka hanya melihat-lihat.";
-    const pesan = `📣 ${jumlahPengunjung} pelanggan datang melihat etalase${ringkas}${baruTutup ? " | 🌙 Jam 21:00, lapak tutup!" : ""}`;
+    const pesan = `📣 ${jumlahPengunjung} pelanggan datang melihat etalase${ringkas}`;
 
-    return { ok: true, pesan, jumlahPengunjung, pengunjungStatuses, baruTutup };
+    return { ok: true, pesan, jumlahPengunjung, pengunjungStatuses, baruTutup: false };
   }
   const simulasiSore = panggilPelanggan;
 
@@ -956,6 +957,9 @@ window.Loak.Engine = (() => {
   }
 
   function bayarUtang(state, jumlah) {
+    if (state.utangLunas || state.utang <= 0) {
+      return { ok: false, pesan: "Utang warisan sudah lunas!" };
+    }
     const bayar = Math.min(state.utang, Math.round(Number(jumlah)));
     if (!Number.isFinite(bayar) || bayar <= 0) return { ok: false, pesan: "Masukkan nominal cicilan yang valid." };
     if (bayar > state.uang) return { ok: false, pesan: "Uang tidak cukup." };
@@ -978,10 +982,21 @@ window.Loak.Engine = (() => {
 
     if (state.utang <= 0) {
       state.utang = 0;
-      state.statusAkhir = "menang";
-      return { ok: true, pesan: "SELAMAT! Seluruh utang warisan lunas!" };
+      state.utangLunas = true;
+      state.hariTanpaCicil = 0;
+      state.cicilanPeriodeIni = 0;
+      state.gagalCicilan = 0;
+      const tampilPopupLunas = !state.sudahPopupLunas;
+      state.sudahPopupLunas = true;
+      tambahLog(state, "🏆 UTANG WARISAN LUNAS! Lapak Sidomulyo kini sepenuhnya milikmu.");
+      return {
+        ok: true,
+        baruLunas: true,
+        tampilPopupLunas,
+        pesan: "🏆 UTANG WARISAN LUNAS! Lapak Sidomulyo kini sepenuhnya milikmu!",
+      };
     }
-    return { ok: true, pesan: `Berhasil mencicil ${formatRp(bayar)}.${infoReset}` };
+    return { ok: true, baruLunas: false, tampilPopupLunas: false, pesan: `Berhasil mencicil ${formatRp(bayar)}.${infoReset}` };
   }
 
   function pinjamDarurat(state) {
@@ -992,6 +1007,7 @@ window.Loak.Engine = (() => {
     const tambahUtang = 200000;
     state.uang += cair;
     state.utang += tambahUtang;
+    state.utangLunas = false;
     tambahLog(state, `Pinjaman modal darurat +${formatRp(cair)} (Utang +${formatRp(tambahUtang)}).`);
     return { ok: true, pesan: `Modal darurat +${formatRp(cair)} cair! Utang bertambah +${formatRp(tambahUtang)}.` };
   }
@@ -1041,11 +1057,11 @@ window.Loak.Engine = (() => {
   }
 
   function lanjutHari(state) {
-    if (state.statusAkhir) return { ok: false, pesan: "Permainan sudah selesai." };
-
     const catatan = [];
-    // Cek batas 7 hari pembayaran utang: jika lewat 7 hari belum mencicil minimal Rp500rb, utang BERTAMBAH!
-    if (state.utang > 0) {
+    let sanksiPenagih = null;
+
+    // Cek batas 7 hari pembayaran utang hanya jika utang belum lunas
+    if (!state.utangLunas && state.utang > 0) {
       state.hariTanpaCicil = (state.hariTanpaCicil || 0) + 1;
       const target = Math.min(state.utang, C.JUMLAH_CICILAN);
       if ((state.cicilanPeriodeIni || 0) >= target) {
@@ -1061,8 +1077,35 @@ window.Loak.Engine = (() => {
         catatan.push(
           `⚠️ Lewat ${C.INTERVAL_CICILAN} hari belum mencicil ${formatRp(target)}! Bunga/denda menambah utang +${formatRp(denda)} menjadi ${formatRp(state.utang)} (${state.gagalCicilan}/${C.MAKS_GAGAL_CICILAN}).`
         );
+
+        // Menunggak 5 kali: TIDAK Game Over — terkena sanksi penagih utang lalu tunggakan direset 0/5
         if (state.gagalCicilan >= C.MAKS_GAGAL_CICILAN) {
-          state.statusAkhir = "bangkrut";
+          const dendaKas = state.uang >= 20000 ? roundRp(Math.min(state.uang, Math.max(25000, state.uang * 0.2))) : 0;
+          state.uang = Math.max(0, state.uang - dendaKas);
+
+          let barangDisita = null;
+          if (state.stok.length > 0) {
+            const [diambil] = state.stok.splice(0, 1);
+            barangDisita = D.TEMPLATE_MAP[diambil.templateId]?.nama || "Barang Stok";
+          } else if (state.etalase.length > 0) {
+            const [slotDiambil] = state.etalase.splice(0, 1);
+            barangDisita = D.TEMPLATE_MAP[slotDiambil.item.templateId]?.nama || "Barang Etalase";
+          }
+
+          const repTurun = Math.min(state.reputasi, 5);
+          state.reputasi = Math.max(0, state.reputasi - repTurun);
+          state.gagalCicilan = 0;
+          state.hariTanpaCicil = 0;
+          state.cicilanPeriodeIni = 0;
+
+          sanksiPenagih = { dendaKas, barangDisita, repTurun };
+          const bagian = [];
+          if (dendaKas > 0) bagian.push(`denda kas ${formatRp(dendaKas)}`);
+          if (barangDisita) bagian.push(`sita 1 barang (${barangDisita})`);
+          if (repTurun > 0) bagian.push(`Reputasi -${repTurun}`);
+          catatan.push(
+            `🚨 Penagih utang datang! Sanksi: ${bagian.join(", ") || "peringatan keras"}. Tunggakan direset ke 0/${C.MAKS_GAGAL_CICILAN} agar kamu tetap bisa lanjut berjualan.`
+          );
         }
       }
     }
@@ -1085,7 +1128,7 @@ window.Loak.Engine = (() => {
     tambahLog(state, catatan.join(" "));
     saveGame(state, activeSlot, { immediate: true });
 
-    return { ok: true, pesan: catatan.join(" ") };
+    return { ok: true, pesan: catatan.join(" "), sanksiPenagih };
   }
 
   // --- 9. Save / Load (3 Slot: LocalStorage per Akun & Mode Tamu) ---
@@ -1103,6 +1146,9 @@ window.Loak.Engine = (() => {
     if (typeof parsed.waktuMenit !== "number") parsed.waktuMenit = C.JAM_BUKA_MENIT;
     if (typeof parsed.hariTanpaCicil !== "number") parsed.hariTanpaCicil = (Math.max(1, parsed.hari || 1) - 1) % C.INTERVAL_CICILAN;
     if (typeof parsed.cicilanPeriodeIni !== "number") parsed.cicilanPeriodeIni = 0;
+    if (typeof parsed.utangLunas !== "boolean") parsed.utangLunas = (parsed.utang || 0) <= 0;
+    if (typeof parsed.sudahPopupLunas !== "boolean") parsed.sudahPopupLunas = parsed.utangLunas;
+    parsed.statusAkhir = null; // Season 1 terus berlanjut tanpa layar Win/Game Over
     if (parsed.pasar && typeof parsed.pasar.tutupMalam !== "boolean") parsed.pasar.tutupMalam = false;
     parsed.upgrades = { energi: 0, etalase: 0, stok: 0, inspeksi: 0, bengkel: 0, lampu_tenda: 0, lidah_emas: 0, ...(parsed.upgrades || {}) };
     parsed.ringkasanHari = { ...createEmptyRingkasan(), ...(parsed.ringkasanHari || {}) };

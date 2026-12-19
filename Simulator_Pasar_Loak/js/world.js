@@ -836,43 +836,162 @@ window.Loak.World = (() => {
     }
 
     function drawMinimap() {
-      const mw = Math.min(340, viewW - 36);
-      const mh = 22;
+      const compact = viewW < 620;
+      const mw = Math.min(compact ? 340 : 620, viewW - 28);
+      const topH = compact ? 0 : 24;
+      const trackH = 22;
       const mx = (viewW - mw) / 2;
-      const my = 12;
+      const my = 10;
+      const trackY = my + topH;
 
-      ctx.fillStyle = "rgba(251, 245, 232, 0.88)";
-      ctx.strokeStyle = "#3b2c1e";
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.roundRect(mx, my, mw, mh, 11);
-      ctx.fill(); ctx.stroke();
+      // Cari stasiun terdekat untuk disorot pada label atas
+      let nearest = STATIONS[0];
+      let bestDist = Infinity;
+      for (const s of STATIONS) {
+        const d = Math.abs(player.x - s.x);
+        if (d < bestDist) { bestDist = d; nearest = s; }
+      }
 
-      // Garis jalan mini
-      ctx.strokeStyle = "rgba(59, 44, 30, 0.25)";
-      ctx.lineWidth = 2;
+      const shortLabels = {
+        pasar_subuh: "Pasar Subuh",
+        garage_sale: "Garage Sale",
+        gudang_pailit: "Gudang",
+        etalase: "Lapakku",
+        bengkel: "Bengkel",
+        pengepul: "Pengepul",
+        kasir: "Evaluasi",
+      };
+
+      ctx.save();
+
+      // Pita Label Stasiun (desktop/tablet)
+      if (!compact) {
+        const padX = 16;
+        const bx = mx + padX;
+        const bw = mw - padX * 2;
+        ctx.fillStyle = "rgba(250, 240, 215, 0.96)";
+        ctx.strokeStyle = "#8a5c28";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(bx, my, bw, topH + 3, [8, 8, 0, 0]);
+        ctx.fill();
+        ctx.stroke();
+
+        // Garis kilau emas di dalam pita label
+        ctx.strokeStyle = "rgba(255, 250, 232, 0.85)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(bx + 4, my + 2);
+        ctx.lineTo(bx + bw - 4, my + 2);
+        ctx.stroke();
+
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        const step = bw / STATIONS.length;
+        STATIONS.forEach((s, i) => {
+          const cx = bx + step * (i + 0.5);
+          const isAct = s.id === nearest.id;
+          ctx.font = isAct ? "800 11px 'Segoe UI', system-ui, sans-serif" : "600 10.5px 'Segoe UI', system-ui, sans-serif";
+          ctx.fillStyle = isAct ? "#2b1606" : "#6b4f32";
+          ctx.fillText(shortLabels[s.id] || s.nama, cx, my + topH / 2 + 1);
+          if (i < STATIONS.length - 1) {
+            ctx.fillStyle = "#b79563";
+            ctx.fillText("•", bx + step * (i + 1), my + topH / 2 + 1);
+          }
+        });
+      }
+
+      // Bingkai Rel Kayu & Kuningan Bawah
+      const woodGrad = ctx.createLinearGradient(mx, trackY, mx, trackY + trackH);
+      woodGrad.addColorStop(0, "#7c4c25");
+      woodGrad.addColorStop(0.5, "#5c3416");
+      woodGrad.addColorStop(1, "#45250e");
+
+      ctx.shadowColor = "rgba(28, 15, 5, 0.35)";
+      ctx.shadowBlur = 8;
+      ctx.shadowOffsetY = 3;
+      ctx.fillStyle = woodGrad;
+      ctx.strokeStyle = "#d4a454";
+      ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.moveTo(mx + 14, my + mh / 2);
-      ctx.lineTo(mx + mw - 14, my + mh / 2);
+      ctx.roundRect(mx, trackY, mw, trackH, 11);
+      ctx.fill();
+      ctx.stroke();
+      ctx.shadowColor = "transparent";
+
+      ctx.strokeStyle = "#3b200e";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.roundRect(mx - 1, trackY - 1, mw + 2, trackH + 2, 12);
+      ctx.stroke();
+
+      // Paku kuningan ujung kiri & kanan
+      for (const rx of [mx + 9, mx + mw - 9]) {
+        ctx.fillStyle = "#e6be70";
+        ctx.strokeStyle = "#4d2c10";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(rx, trackY + trackH / 2, 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Rel logam tengah
+      const railL = mx + 22;
+      const railR = mx + mw - 22;
+      const railY = trackY + trackH / 2;
+      ctx.strokeStyle = "#361d0b";
+      ctx.lineWidth = 5;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(railL, railY);
+      ctx.lineTo(railR, railY);
+      ctx.stroke();
+
+      const plx = railL + (player.x / WORLD_W) * (railR - railL);
+      const glow = ctx.createLinearGradient(plx - 45, railY, plx + 45, railY);
+      glow.addColorStop(0, "rgba(245, 178, 66, 0)");
+      glow.addColorStop(0.5, "rgba(251, 206, 98, 0.92)");
+      glow.addColorStop(1, "rgba(245, 178, 66, 0)");
+      ctx.strokeStyle = glow;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(Math.max(railL, plx - 45), railY);
+      ctx.lineTo(Math.min(railR, plx + 45), railY);
       ctx.stroke();
 
       // Titik stasiun
       for (const s of STATIONS) {
-        const px = mx + 14 + (s.x / WORLD_W) * (mw - 28);
-        ctx.fillStyle = s.id === "etalase" ? "#2f6653" : s.tarp;
+        const px = railL + (s.x / WORLD_W) * (railR - railL);
+        ctx.fillStyle = s.id === "etalase" ? "#4ca36d" : s.tarp;
+        ctx.strokeStyle = "#2b1606";
+        ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.arc(px, my + mh / 2, s.id === "etalase" ? 4.5 : 3.2, 0, Math.PI * 2);
+        ctx.arc(px, railY, s.id === "etalase" ? 4.8 : 3.8, 0, Math.PI * 2);
         ctx.fill();
+        ctx.stroke();
       }
 
-      // Titik pemain
-      const plx = mx + 14 + (player.x / WORLD_W) * (mw - 28);
-      ctx.fillStyle = "#d97706";
-      ctx.strokeStyle = "#2b1f14";
-      ctx.lineWidth = 1.5;
+      // Penanda Pemain (Pin Kuningan + Tetesan)
+      ctx.fillStyle = "#f7b84b";
+      ctx.strokeStyle = "#3b200e";
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.arc(plx, my + mh / 2, 5.2, 0, Math.PI * 2);
-      ctx.fill(); ctx.stroke();
+      ctx.arc(plx, railY, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Pin kecil menggantung di bawah titik pemain
+      ctx.fillStyle = "#e6b050";
+      ctx.beginPath();
+      ctx.moveTo(plx, railY + 5);
+      ctx.lineTo(plx + 3.5, railY + 14);
+      ctx.arc(plx, railY + 14, 3.5, 0, Math.PI);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.restore();
     }
 
     function drawAtmosphere(state, dt) {
