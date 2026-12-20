@@ -601,10 +601,10 @@
           <div class="muted" style="margin-top:4px">Semua lapak berburu tutup saat pukul 21:00 WIB.</div>
         </div>`,
       body: `<ul class="tut-list">
-          <li><b>🌅 Pasar Subuh (Gratis, ⚡1):</b> Murah dan acak. Cocok untuk pemula, sesekali ada barang bagus.</li>
-          <li><b>🏡 Garage Sale (Gratis, ⚡1):</b> Penjual awam soal harga — peluang untung besar, stok sedikit.</li>
-          <li><b>📦 Gudang Pailit (${E.formatRp(D.SUMBER.gudang_pailit.hargaKotak)}, ⚡1):</b> <i>Kotak Misteri</i> berisi 3 barang tertutup (butuh 3 slot stok kosong). Isinya baru terlihat setelah dibeli!</li>
-          <li><b>🚚 Pengepul Darto (Tiket ${E.formatRp(D.SUMBER.pengepul.biayaMasuk)}, ⚡1):</b> Peluang barang <b>Langka/Epik/Legendaris</b> tinggi, tapi penjual paham harga dan sulit ditawar.</li>
+          <li><b>🌅 Pasar Subuh (Lv.1 • Gratis, ⚡1):</b> Murah dan acak. Cocok untuk pemula, sesekali ada barang bagus.</li>
+          <li><b>🏡 Garage Sale (Terbuka Lv.5 • Gratis, ⚡1):</b> Penjual awam soal harga — peluang untung besar, stok sedikit.</li>
+          <li><b>📦 Gudang Pailit (Terbuka Lv.10 • ${E.formatRp(D.SUMBER.gudang_pailit.hargaKotak)}, ⚡1):</b> <i>Kotak Misteri</i> berisi 3 barang tertutup (butuh 3 slot stok kosong). Isinya baru terlihat setelah dibeli!</li>
+          <li><b>🚚 Pengepul Darto (Terbuka Lv.15 • Tiket ${E.formatRp(D.SUMBER.pengepul.biayaMasuk)}, ⚡1):</b> Peluang barang <b>Langka/Epik/Legendaris</b> tinggi, tapi penjual paham harga dan sulit ditawar.</li>
         </ul>`,
     },
     {
@@ -890,6 +890,36 @@
     const s = D.SUMBER[sumberId];
     if (!s) return;
     activeSumberId = sumberId;
+
+    if (!E.isSumberTerbuka(state, sumberId)) {
+      const minLv = s.minLevel || 1;
+      const curLv = Math.floor(Number(state.level) || 1);
+      const curXp = Math.floor(Number(state.xp) || 0);
+      const xpNeed = E.xpUntukLevel(curLv);
+      showOverlay(`
+        <div class="comic-card card-md shop-modal" style="width:min(540px,94vw)">
+          <div class="shop-head">
+            <h2 class="shop-title">🔒 ${esc(s.nama)}</h2>
+            <button class="shop-close-btn" id="btnCloseOverlay">✕ Tutup</button>
+          </div>
+          <div class="shop-body">
+            <div class="shop-intro-box">
+              <div class="shop-intro-ico">🔒</div>
+              <p class="mystery-desc">Lokasi <b>${esc(s.nama)}</b> baru terbuka saat mencapai <b>Level ${minLv}</b>!</p>
+              <div class="mystery-pills" style="max-width:460px">
+                <div class="mystery-pill">⭐ Level Kamu: <b>Lv.${curLv}</b></div>
+                <div class="mystery-pill">🎯 Syarat: <b>Level ${minLv}</b></div>
+                <div class="mystery-pill">✨ XP: <b>${curXp}/${xpNeed}</b></div>
+              </div>
+              <p class="muted" style="margin:2px 0 6px;font-size:0.84rem">Terus jual barang di <b>Etalase Kamu</b> untuk menambah XP dan menaikkan Level!</p>
+              <button class="shop-cta-gold mystery-cta" id="btnLockedClose" style="max-width:340px">🏪 Mengerti, Kembali ke Pasar</button>
+            </div>
+          </div>
+        </div>`, "sumber");
+      $("btnCloseOverlay").onclick = closeOverlay;
+      $("btnLockedClose").onclick = closeOverlay;
+      return;
+    }
 
     if (E.isTutupMalam(state)) {
       showOverlay(`
@@ -1460,6 +1490,7 @@
                     </div>
                     <div class="muted" style="margin-top:2px">Modal: ${E.formatRp(item.hargaBeli)}${t.rapuh ? ` • <span style="color:#b45309;font-weight:700">⚠️ Rapuh</span>` : ""}</div>
                     <div class="muted">Est: ${E.formatRp(est.min)}–${E.formatRp(est.maks)}</div>
+                    <div class="muted" style="color:var(--ok);font-weight:800">Maks Jual: ${E.formatRp(E.batasHargaJualMaks(item))}</div>
                   </div>
                 </div>
                 <div class="muted" style="margin-top:2px;display:flex;align-items:center;gap:6px">🔧 Kondisi: <b>${item.kondisi}%</b> ${kondisiBadge(item.kondisi)}</div>
@@ -1641,16 +1672,18 @@
           .map((item) => {
             const t = D.TEMPLATE_MAP[item.templateId];
             const est = E.estimasiNilai(item, state);
-            const saran = Math.max(est.tengah, item.hargaBeli + 20000);
+            const maksJual = E.batasHargaJualMaks(item);
+            const saran = Math.min(maksJual, Math.max(est.tengah, item.hargaBeli + 20000));
             return `
             <div class="et-stok-mini">
               <div class="sub-head">
                 <span class="sub-title-sm" style="font-size:0.8rem">${t.ikon} ${esc(t.nama)}</span>
                 ${rarityBadge(t.rarity)}
               </div>
-              <div class="muted" style="font-size:0.72rem">Modal ${formatShortRp(item.hargaBeli)} • Est ${formatShortRp(est.min)}–${formatShortRp(est.maks)}</div>
+              <div class="muted" style="font-size:0.72rem">Modal ${formatShortRp(item.hargaBeli)} • Maks Jual: <b>${E.formatRp(maksJual)}</b></div>
               <div class="custom-offer">
-                <input type="number" id="harga_${item.uid}" value="${saran}" step="5000" min="1000" />
+                <input type="number" id="harga_${item.uid}" value="${saran}" step="5000" min="1000" max="${maksJual}" />
+                <button class="btn-sm" type="button" data-max-harga="${item.uid}" data-max-val="${maksJual}" title="Isi harga jual maksimal (${E.formatRp(maksJual)})" ${tutup ? "disabled" : ""}>Max</button>
                 <button class="btn-sm primary" data-pajang="${item.uid}" ${tutup ? "disabled" : ""}>Pajang</button>
               </div>
             </div>`;
@@ -1796,6 +1829,15 @@
         if (firstInput) firstInput.focus();
       };
     });
+    $("overlay").querySelectorAll("[data-max-harga]").forEach((b) => {
+      b.onclick = () => {
+        const inp = $("harga_" + b.dataset.maxHarga);
+        if (inp) {
+          inp.value = b.dataset.maxVal;
+          inp.focus();
+        }
+      };
+    });
     $("overlay").querySelectorAll("[data-pajang]").forEach((b) => {
       b.onclick = () => {
         const uid = b.dataset.pajang;
@@ -1833,9 +1875,11 @@
     const sabar = tw.kesabaran ?? sabarMaks;
     const sabarPct = Math.round((sabar / sabarMaks) * 100);
     const speech = tw.speech || `Barang menarik ini, Mas. Kalau <b>${E.formatRp(tw.hargaTawar)}</b> boleh saya ambil?`;
-    const tawarHalus = tw.hargaTawar < tw.hargaPasang
+    const maksJual = E.batasHargaJualMaks(slot.item);
+    const tawarHalusRaw = tw.hargaTawar < tw.hargaPasang
       ? E.roundRp(Math.max(tw.hargaTawar + 5000, (tw.hargaPasang + tw.hargaTawar) / 2))
       : E.roundRp(tw.hargaPasang * 1.12);
+    const tawarHalus = Math.min(maksJual, Math.max(tw.hargaTawar, tawarHalusRaw));
     const punyaLore = !!slot.item.loreTerbuka;
 
     showOverlay(`
@@ -1849,21 +1893,21 @@
           </div>
           <div class="npc-box">
             <p class="npc-speech">${speech}</p>
-            <div class="muted" style="display:flex;justify-content:space-between;margin-bottom:4px">
-              <span>Pasang: <b>${E.formatRp(tw.hargaPasang)}</b></span>
+            <div class="muted" style="display:flex;justify-content:space-between;margin-bottom:4px;gap:6px;flex-wrap:wrap">
+              <span>Pasang: <b>${E.formatRp(tw.hargaPasang)}</b> • Maks: <b>${formatShortRp(maksJual)}</b></span>
               <span>Kesabaran: <b>${sabarPct}%</b></span>
             </div>
             <div class="bar-wrap" style="margin-bottom:10px">
               <div class="bar-fill ${sabarPct < 35 ? "low" : sabarPct < 65 ? "mid" : ""}" style="width:${sabarPct}%"></div>
             </div>
             <div class="choice-stack">
-              <button class="choice-btn" id="btnTawarHalus">[${E.formatRp(tawarHalus)}] ${tw.hargaTawar < tw.hargaPasang ? "Tawar Halus" : "Coba Naikkan Harga"}</button>
+              <button class="choice-btn" id="btnTawarHalus" ${tawarHalus <= tw.hargaTawar ? "disabled" : ""}>[${E.formatRp(tawarHalus)}] ${tw.hargaTawar < tw.hargaPasang ? "Tawar Halus" : "Coba Naikkan Harga"}</button>
               <button class="choice-btn primary" id="btnTerimaOffer">[${E.formatRp(tw.hargaTawar)}] Lepas</button>
               <button class="choice-btn" id="btnCerita" ${tw.sudahCerita ? "disabled" : ""}>[🗣️ ${punyaLore ? "Ceritakan Sejarah (+Reputasi)" : "Promosikan Keunggulan (+Rep)"}]</button>
               ${tw.hargaTawar < tw.hargaPasang ? `<button class="choice-btn" id="btnTahanHarga" ${tw.sudahTegas ? "disabled" : ""}>[🔒 Harga Pas (${E.formatRp(tw.hargaPasang)})]</button>` : ""}
               <button class="choice-btn" id="btnBonusRapi" ${tw.sudahBonus ? "disabled" : ""}>[🎁 Bungkus Rapi (Rp5rb, +Sabar)]</button>
               <div class="custom-offer" style="margin-top:2px">
-                <input type="number" id="inputCounter" value="${tawarHalus}" step="5000" min="1000" aria-label="Harga tawar balik" />
+                <input type="number" id="inputCounter" value="${tawarHalus}" step="5000" min="1000" max="${maksJual}" aria-label="Harga tawar balik" />
                 <button class="btn-sm primary" id="btnCounterCustom">Tawar</button>
               </div>
               <button class="choice-btn danger" id="btnTolakOffer">[Tolak Penawaran]</button>

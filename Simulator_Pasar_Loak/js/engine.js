@@ -230,10 +230,27 @@ window.Loak.Engine = (() => {
     };
   }
 
+  function isSumberTerbuka(state, sumberId) {
+    const sumber = D.SUMBER[sumberId];
+    if (!sumber) return false;
+    const minLv = sumber.minLevel || 1;
+    return (Math.floor(Number(state.level) || 1)) >= minLv;
+  }
+
   function bukaSumber(state, sumberId) {
-    if (isTutupMalam(state)) return { ok: false, pesan: "🌙 Pasar sudah tutup (21:00 WIB). Tidur di Kasir & Tidur untuk lanjut besok!" };
+    if (isTutupMalam(state)) return { ok: false, pesan: `🌙 Pasar sudah tutup (${formatJam(jamTutupMaks(state))} WIB). Tidur di Kasir & Tidur untuk lanjut besok!` };
     const sumber = D.SUMBER[sumberId];
     if (!sumber) return { ok: false, pesan: "Sumber tidak ditemukan." };
+    const minLv = sumber.minLevel || 1;
+    const curLv = Math.floor(Number(state.level) || 1);
+    if (curLv < minLv) {
+      return {
+        ok: false,
+        terkunci: true,
+        minLevel: minLv,
+        pesan: `🔒 ${sumber.nama} baru terbuka di Level ${minLv}! (Saat ini Level ${curLv})`,
+      };
+    }
     if (state.energi < sumber.biayaEnergi) return { ok: false, pesan: "Energi tidak cukup untuk berburu ke lokasi ini." };
     if (state.uang < sumber.biayaMasuk) return { ok: false, pesan: `Butuh ${formatRp(sumber.biayaMasuk)} untuk masuk.` };
 
@@ -275,6 +292,8 @@ window.Loak.Engine = (() => {
     for (let i = 0; i < sumber.jumlahBarang; i++) {
       const item = generateItem(state, sumber);
       item.hargaBeli = hargaPerItem;
+      item.kondisiAwal = item.kondisi;
+      item.biayaRestorasiTotal = 0;
       state.stok.push(item);
       state.katalog[item.templateId] = true;
       isi.push(D.TEMPLATE_MAP[item.templateId].nama);
@@ -440,7 +459,7 @@ window.Loak.Engine = (() => {
     item.hargaBeli = hargaBayar;
     item.terjualAtauPergi = true;
 
-    const salinan = { ...item, terjualAtauPergi: false };
+    const salinan = { ...item, kondisiAwal: item.kondisi, biayaRestorasiTotal: 0, terjualAtauPergi: false };
     state.stok.push(salinan);
     state.katalog[item.templateId] = true;
 
@@ -504,8 +523,10 @@ window.Loak.Engine = (() => {
     if (state.uang < aksi.biaya) return { ok: false, pesan: `Butuh ${formatRp(aksi.biaya)}.` };
 
     const t = D.TEMPLATE_MAP[item.templateId];
+    if (typeof item.kondisiAwal !== "number") item.kondisiAwal = item.kondisi;
     const kondisiAwal = item.kondisi;
     state.uang -= aksi.biaya;
+    item.biayaRestorasiTotal = (item.biayaRestorasiTotal || 0) + aksi.biaya;
     state.ringkasanHari.pengeluaran += aksi.biaya;
     state.ringkasanHari.biayaRestorasi = (state.ringkasanHari.biayaRestorasi || 0) + aksi.biaya;
     state.energi -= aksi.waktu;
@@ -572,6 +593,23 @@ window.Loak.Engine = (() => {
     return { ok: true, berhasil: true, pesan: `${aksi.nama} berhasil! Kondisi kini ${item.kondisi}%.${catatanPatina}` };
   }
 
+  // Batas maksimal harga jual ke pembeli:
+  // - Tanpa diperbaiki: maks 150% dari modal beli (misal Rp100.000 -> Rp150.000).
+  // - Jika diperbaiki & kualitasnya naik (Menengah/Bagus): batas jual otomatis naik sesuai kualitas + biaya restorasi!
+  function batasHargaJualMaks(item) {
+    const modal = Math.max(1000, Number(item?.hargaBeli) || D.TEMPLATE_MAP[item?.templateId]?.nilaiDasar || 10000);
+    const k = clamp(Number(item?.kondisi) || 50, 0, 100);
+    const kAwal = typeof item?.kondisiAwal === "number" ? item.kondisiAwal : k;
+    const naik = Math.max(0, k - kAwal);
+    const biayaRes = Math.max(0, Number(item?.biayaRestorasiTotal) || 0);
+
+    let mult = 1.5 + naik * 0.012;
+    if (naik > 0 && k >= 80) mult += 0.25; // Bonus kualitas Bagus (80%+)
+    else if (naik > 0 && k >= 45 && kAwal < 45) mult += 0.1; // Bonus naik dari Rusak -> Menengah
+
+    return roundRp(modal * mult + biayaRes);
+  }
+
   // --- 6. Etalase & Penjualan (Sore) ---
   function taruhEtalase(state, itemUid, hargaJual) {
     if (state.etalase.length >= kapEtalase(state)) return { ok: false, pesan: "Etalase penuh! Upgrade rak untuk menambah slot." };
@@ -580,6 +618,16 @@ window.Loak.Engine = (() => {
 
     const idx = state.stok.findIndex((i) => i.uid === itemUid);
     if (idx === -1) return { ok: false, pesan: "Barang tidak ada di stok." };
+
+    const itemCek = state.stok[idx];
+    const maksJual = batasHargaJualMaks(itemCek);
+    if (harga > maksJual) {
+      return {
+        ok: false,
+        maksJual,
+        pesan: `Harga jual maksimal ${formatRp(maksJual)} sesuai kualitas saat ini! Perbaiki di Bengkel agar batas jual naik.`,
+      };
+    }
 
     const [item] = state.stok.splice(idx, 1);
     state.etalase.push({ item, harga });
@@ -940,6 +988,18 @@ window.Loak.Engine = (() => {
     const nominal = Math.round(Number(hargaBaru));
     if (!Number.isFinite(nominal) || nominal <= 0) return { ok: false, pesan: "Masukkan harga yang valid." };
 
+    const slot = state.etalase.find((s) => s.item.uid === tw.slotUid);
+    if (slot) {
+      const maksJual = batasHargaJualMaks(slot.item);
+      if (nominal > maksJual) {
+        return {
+          ok: false,
+          maksJual,
+          pesan: `Maksimal harga jual barang ini ${formatRp(maksJual)} sesuai kualitasnya!`,
+        };
+      }
+    }
+
     tw.ronde = (tw.ronde || 0) + 1;
     const maks = tw.hargaMaks ?? tw.hargaPasang;
 
@@ -970,17 +1030,41 @@ window.Loak.Engine = (() => {
     const tw = getOffer(state, tawaranId);
     const slot = tw && state.etalase.find((s) => s.item.uid === tw.slotUid);
     if (!tw || !slot) return { ok: false, pesan: "Tawaran tidak ditemukan." };
-    if (tw.sudahCerita) return { ok: false, pesan: "Kamu sudah menceritakan barang ini." };
+    if (tw.sudahCerita) return { ok: false, pesan: "Kamu sudah mempromosikan barang ini." };
 
     tw.sudahCerita = true;
     const punyaLore = !!slot.item.loreTerbuka;
     const jmlAttr = slot.item.atributTerungkap?.length || 0;
     const sukaCerita = tw.statusId === "kaya" || tw.pembeliId === "turis" || tw.pembeliId === "kolektor";
 
+    // Peluang acak: tidak semua pembeli mau/terkesan dengan promosi keunggulan (35%–82%)
+    const peluangTertarik = clamp(
+      0.48 + (punyaLore ? 0.16 : 0) + jmlAttr * 0.04 + (sukaCerita ? 0.1 : -0.06) + (state.skill.sejarah || 0) * 0.0015,
+      0.35,
+      0.82
+    );
+
+    if (Math.random() >= peluangTertarik) {
+      tw.kesabaran = Math.max(0.5, (tw.kesabaran ?? 3) - 0.4);
+      state.skill.sejarah = Math.min(100, +(state.skill.sejarah + 0.3).toFixed(1));
+      const tolakLines = [
+        `"Hmm, biasa saja sih Mas menurut saya. Tawaran saya tetap di <b>${formatRp(tw.hargaTawar)}</b> ya."`,
+        `"Saya cuma lihat fisiknya saja Mas, kurang tertarik sama ceritanya. Tetap <b>${formatRp(tw.hargaTawar)}</b> gimana?"`,
+        `"Wah, saya nggak terlalu paham soal itu. Harga saya masih sama di <b>${formatRp(tw.hargaTawar)}</b> ya."`,
+      ];
+      tw.speech = tolakLines[randomInt(0, tolakLines.length - 1)];
+      return {
+        ok: true,
+        berhasil: false,
+        pesan: `${tw.pembeli} kurang tertarik dengan promosimu — tawaran tetap ${formatRp(tw.hargaTawar)}.`,
+      };
+    }
+
     const boostMaks = (punyaLore ? 0.24 : 0.1 + jmlAttr * 0.04) * (sukaCerita ? 1.25 : 0.85);
-    const anggaran = tw.anggaranMaks || tw.hargaPasang * 1.5;
+    const maksJual = batasHargaJualMaks(slot.item);
+    const anggaran = Math.min(maksJual, tw.anggaranMaks || tw.hargaPasang * 1.5);
     tw.hargaMaks = roundRp(Math.min(anggaran, (tw.hargaMaks ?? tw.hargaPasang) * (1 + boostMaks)));
-    tw.hargaTawar = roundRp(Math.min(tw.hargaMaks, tw.hargaTawar * (1 + boostMaks * 0.65)));
+    tw.hargaTawar = roundRp(Math.min(tw.hargaMaks, maksJual, tw.hargaTawar * (1 + boostMaks * 0.65)));
     tw.kesabaran = Math.min(tw.kesabaranMaks ?? 4, (tw.kesabaran ?? 3) + 0.6);
 
     const bonusRep = punyaLore ? 4 : jmlAttr > 0 ? 2 : 1;
@@ -990,7 +1074,7 @@ window.Loak.Engine = (() => {
       ? `"Wah, luar biasa sejarahnya! Saya jadi makin yakin — saya naikkan tawaran ke <b>${formatRp(tw.hargaTawar)}</b>!"`
       : `"Menarik sekali infonya, Mas! Oke deh, saya berani di <b>${formatRp(tw.hargaTawar)}</b>."`;
 
-    return { ok: true, pesan: `Pembeli terkesan! (+${bonusRep} Reputasi) Tawaran naik ke ${formatRp(tw.hargaTawar)}.` };
+    return { ok: true, berhasil: true, pesan: `Pembeli terkesan! (+${bonusRep} Reputasi) Tawaran naik ke ${formatRp(tw.hargaTawar)}.` };
   }
 
   function tahanHarga(state, tawaranId) {
@@ -1021,18 +1105,36 @@ window.Loak.Engine = (() => {
   function beriBonusKecil(state, tawaranId) {
     const tw = getOffer(state, tawaranId);
     if (!tw) return { ok: false, pesan: "Tawaran tidak ditemukan." };
-    if (tw.sudahBonus) return { ok: false, pesan: "Sudah diberi bonus bungkus rapi." };
+    if (tw.sudahBonus) return { ok: false, pesan: "Sudah menawarkan bungkus rapi." };
     const biaya = 5000;
     if (state.uang < biaya) return { ok: false, pesan: `Butuh ${formatRp(biaya)} untuk bungkus rapi.` };
+
+    tw.sudahBonus = true;
+    // Peluang acak: kadang pembeli mau bungkus rapi, kadang menolak
+    const peluangMau = tw.statusId === "kaya" ? 0.65 : tw.statusId === "miskin" ? 0.45 : 0.55;
+    if (Math.random() >= peluangMau) {
+      const tolakLines = [
+        `"Nggak usah dibungkus rapi Mas, saya bawa langsung saja. Harga tetap <b>${formatRp(tw.hargaTawar)}</b> ya."`,
+        `"Terima kasih tawarannya Mas, tapi saya nggak butuh bungkus rapi. Jadi gimana di <b>${formatRp(tw.hargaTawar)}</b>?"`,
+        `"Nggak perlu repot-repot dibungkus Mas, yang penting harganya cocok di <b>${formatRp(tw.hargaTawar)}</b>."`,
+      ];
+      tw.speech = tolakLines[randomInt(0, tolakLines.length - 1)];
+      return {
+        ok: true,
+        berhasil: false,
+        pesan: `${tw.pembeli} tidak mau bungkus rapi (uang ${formatRp(biaya)} tidak terpotong).`,
+      };
+    }
 
     state.uang -= biaya;
     state.ringkasanHari.pengeluaran += biaya;
     state.ringkasanHari.biayaRestorasi = (state.ringkasanHari.biayaRestorasi || 0) + biaya;
-    tw.sudahBonus = true;
+    const slotBonus = state.etalase.find((s) => s.item.uid === tw.slotUid);
+    const batasJual = slotBonus ? batasHargaJualMaks(slotBonus.item) : tw.hargaPasang * 1.5;
     tw.kesabaran = Math.min(tw.kesabaranMaks ?? 4, (tw.kesabaran ?? 3) + 1.5);
-    tw.hargaTawar = roundRp(Math.min(tw.anggaranMaks || tw.hargaPasang * 1.5, tw.hargaTawar * 1.05));
+    tw.hargaTawar = roundRp(Math.min(batasJual, tw.anggaranMaks || batasJual, tw.hargaTawar * 1.05));
     tw.speech = `"Wah, pelayanannya ramah banget! Saya tambah sedikit jadi <b>${formatRp(tw.hargaTawar)}</b> ya, Mas!"`;
-    return { ok: true, pesan: `Kesabaran pembeli pulih & tawaran naik ke ${formatRp(tw.hargaTawar)}!` };
+    return { ok: true, berhasil: true, pesan: `Kesabaran pembeli pulih & tawaran naik ke ${formatRp(tw.hargaTawar)}!` };
   }
 
   // --- 7. Sistem Lore ---
@@ -1493,11 +1595,11 @@ window.Loak.Engine = (() => {
     createInitialState, energiMaks, kapStok, kapEtalase, jamTutupMaks, xpUntukLevel, totalBarangDimiliki,
     isTutupMalam, majukanWaktu,
     hitungNilaiAsli, estimasiNilai,
-    rollRarity, generateItem, bukaSumber,
+    rollRarity, generateItem, isSumberTerbuka, bukaSumber,
     inspeksi,
     mulaiTawar, tawar, puraPuraPergi, beriTahuNilaiAsli, selesaikanBeli,
     hitungZonaRestorasi, evaluasiPosisiRestorasi, restorasi,
-    taruhEtalase, tarikEtalase, pickPembeli, panggilPelanggan, simulasiPengunjungAcak, simulasiSore,
+    taruhEtalase, tarikEtalase, batasHargaJualMaks, pickPembeli, panggilPelanggan, simulasiPengunjungAcak, simulasiSore,
     terimaTawaranPembeli, tolakTawaranPembeli, tawarBalikPembeli, ceritakanBarang, tahanHarga, beriBonusKecil,
     cekLore, pilihLore,
     sisaHariJatuhTempo, bayarUtang, pinjamDarurat, hargaUpgrade, beliUpgrade, updateTren, lanjutHari,

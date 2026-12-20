@@ -605,10 +605,12 @@ window.Loak.World = (() => {
         ctx.stroke();
 
         // Papan nama kayu gantung (gaya ligne-claire seperti gambar referensi)
-        const isClosed = !!(state.pasar.tutupMalam && s.type === "sumber");
+        const minLv = s.type === "sumber" ? (D.SUMBER[s.id]?.minLevel || 1) : 1;
+        const isLocked = s.type === "sumber" && (Math.floor(Number(state.level) || 1) < minLv);
+        const isClosed = !isLocked && !!(state.pasar.tutupMalam && s.type === "sumber");
         const isSleepCall = !!(state.pasar.tutupMalam && s.id === "kasir");
         const pendingOffers = s.id === "etalase" ? (state.sore?.tawaranPending?.length || 0) : 0;
-        ctx.fillStyle = isClosed ? "rgba(218, 210, 196, 0.85)" : isNear || isSleepCall || pendingOffers > 0 ? "#f2d096" : "rgba(251, 245, 232, 0.94)";
+        ctx.fillStyle = isLocked || isClosed ? "rgba(218, 210, 196, 0.85)" : isNear || isSleepCall || pendingOffers > 0 ? "#f2d096" : "rgba(251, 245, 232, 0.94)";
         ctx.strokeStyle = isNear ? "#2b1f14" : "#3b2c1e";
         ctx.lineWidth = isNear ? 2.8 : 2;
         ctx.beginPath();
@@ -617,19 +619,19 @@ window.Loak.World = (() => {
         ctx.stroke();
 
         // Aksen warna tipis di kiri papan
-        ctx.fillStyle = isClosed ? "#7c7267" : s.tarp;
+        ctx.fillStyle = isLocked || isClosed ? "#7c7267" : s.tarp;
         ctx.beginPath();
         ctx.roundRect(sx - 76, signY + 7, 6, 26, 3);
         ctx.fill();
 
-        ctx.fillStyle = isClosed ? "#5c5349" : "#2b1f14";
+        ctx.fillStyle = isLocked || isClosed ? "#5c5349" : "#2b1f14";
         ctx.font = "bold 12.5px Segoe UI, sans-serif";
         ctx.textAlign = "center";
         ctx.fillText(`${s.icon} ${s.label}`, sx + 4, signY + 18);
-        ctx.fillStyle = isClosed ? "#a6261b" : isSleepCall ? "#236943" : pendingOffers > 0 ? "#b45309" : "#6e5a44";
-        ctx.font = isClosed || isSleepCall || pendingOffers > 0 ? "bold 10px Segoe UI, sans-serif" : "10.5px Segoe UI, sans-serif";
+        ctx.fillStyle = isLocked ? "#92400e" : isClosed ? "#a6261b" : isSleepCall ? "#236943" : pendingOffers > 0 ? "#b45309" : "#6e5a44";
+        ctx.font = isLocked || isClosed || isSleepCall || pendingOffers > 0 ? "bold 10px Segoe UI, sans-serif" : "10.5px Segoe UI, sans-serif";
         ctx.fillText(
-          isClosed ? "🌙 TUTUP (Malam)" : isSleepCall ? "🌙 Waktunya Tidur!" : pendingOffers > 0 ? `🛎️ ${pendingOffers} Pembeli Menunggu!` : s.sub,
+          isLocked ? `🔒 Terbuka Lv.${minLv}` : isClosed ? "🌙 TUTUP (Malam)" : isSleepCall ? "🌙 Waktunya Tidur!" : pendingOffers > 0 ? `🛎️ ${pendingOffers} Pembeli Menunggu!` : s.sub,
           sx + 4,
           signY + 32
         );
