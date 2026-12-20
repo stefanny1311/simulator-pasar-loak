@@ -52,6 +52,8 @@ window.Loak.Engine = (() => {
       cicilanPeriodeIni: 0,
       gagalCicilan: 0,
       reputasi: 10,
+      level: 1,
+      xp: 0,
       energi: C.ENERGI_AWAL,
       skill: { menilai: 5, menawar: 5, restorasi: 5, sejarah: 5 },
       upgrades: { energi: 0, etalase: 0, stok: 0, inspeksi: 0, bengkel: 0, lampu_tenda: 0, lidah_emas: 0 },
@@ -90,6 +92,8 @@ window.Loak.Engine = (() => {
       cicilanDibayar: 0,
       biayaUpgrade: 0,
       repGain: 0,
+      xpGain: 0,
+      levelUp: 0,
       daftarTerjual: [], // [{ templateId, nama, hargaBeli, hargaJual, untung }]
     };
   }
@@ -98,6 +102,7 @@ window.Loak.Engine = (() => {
   const kapStok = (state) => C.KAPASITAS_STOK_AWAL + (state.upgrades.stok || 0) * 4;
   const kapEtalase = (state) => C.KAPASITAS_ETALASE_AWAL + (state.upgrades.etalase || 0) * 2;
   const jamTutupMaks = (state) => C.JAM_TUTUP_MENIT + (state.upgrades?.lampu_tenda || 0) * 60;
+  const xpUntukLevel = (level) => 100 + Math.max(0, Math.floor(Number(level) || 1) - 1) * 50;
   const totalBarangDimiliki = (state) => state.stok.length + state.etalase.length;
 
   function formatJam(menit) {
@@ -517,7 +522,7 @@ window.Loak.Engine = (() => {
     // Jika dipanggil dari minigame timing bar ("sempurna" | "cukup" | "gagal")
     if (hasilMinigame === "sempurna" || hasilMinigame === "cukup" || hasilMinigame === "gagal") {
       if (hasilMinigame === "gagal") {
-        const turun = randomInt(5, t.rapuh ? 16 : 11);
+        const turun = randomInt(10, t.rapuh ? 22 : 16);
         item.kondisi = Math.max(5, kondisiAwal - turun);
         const selisih = kondisiAwal - item.kondisi;
         state.skill.restorasi = Math.min(100, +(state.skill.restorasi + 0.2).toFixed(1));
@@ -526,8 +531,9 @@ window.Loak.Engine = (() => {
           berhasil: false,
           kualitas: "gagal",
           delta: -selisih,
+          kondisiBaru: item.kondisi,
           badgeText: `-${selisih}% Kondisi (Meleset!) 💥`,
-          pesan: `Aduh, meleset! ${aksi.nama} gagal, kondisi turun ${selisih}%.${catatanPatina}`,
+          pesan: `Aduh, meleset! ${aksi.nama} gagal, kondisi turun ${selisih}% (kini ${item.kondisi}%).${catatanPatina}`,
         };
       }
 
@@ -732,9 +738,101 @@ window.Loak.Engine = (() => {
   }
   const simulasiSore = panggilPelanggan;
 
-  function jualSlot(state, itemUid, harga, namaPembeli) {
+  // Pengunjung acak datang sendiri ke Etalase tanpa perlu klik "Panggil Pelanggan"
+  function simulasiPengunjungAcak(state) {
+    if (isTutupMalam(state) || !state.etalase.length) {
+      return { ok: false, tawaranBaru: 0 };
+    }
+    const sudahDitawar = new Set(state.sore.tawaranPending.map((t) => t.slotUid));
+    const kandidatSlot = state.etalase.filter((s) => !sudahDitawar.has(s.item.uid));
+    if (!kandidatSlot.length) {
+      return { ok: false, tawaranBaru: 0 };
+    }
+
+    state.sore.sudahBuka = true;
+    const jam = formatJam(state.waktuMenit);
+    const pembeli = pickPembeli(state);
+    const st = pembeli.status;
+    const slot = kandidatSlot[randomInt(0, kandidatSlot.length - 1)];
+    const namaBarang = D.TEMPLATE_MAP[slot.item.templateId].nama;
+    const labelOrang = `${pembeli.nama} (${st.nama})`;
+
+    if (slot.harga > st.anggaranMaks * 1.15) {
+      state.sore.log.unshift(`👀 [${jam}] ${labelOrang} mampir sendiri melihat ${namaBarang} — terlalu mahal.`);
+      if (state.sore.log.length > 25) state.sore.log.length = 25;
+      return { ok: true, statusId: st.id, pembeli: pembeli.nama, namaBarang, tawaranBaru: 0 };
+    }
+
+    const { peluang, persepsi } = peluangBeli(pembeli, slot, state);
+    const bonusKaya = st.id === "kaya" ? 1.18 : st.id === "miskin" ? 0.94 : 1.05;
+    if (Math.random() < clamp(peluang * bonusKaya + 0.12, 0.18, 0.96)) {
+      const siapHargaPas =
+        slot.harga <= st.anggaranMaks &&
+        ((slot.harga <= persepsi * 1.08 && Math.random() < st.peluangLangsung + 0.18) ||
+          Math.random() < st.peluangLangsung * 0.45);
+      const [minF, maxF] = st.faktorTawar;
+      const hargaTawar = siapHargaPas
+        ? slot.harga
+        : roundRp(Math.min(st.anggaranMaks, slot.harga * lerp(minF, maxF, Math.random())));
+      const multMaks =
+        st.id === "kaya" ? lerp(1.05, 1.25, Math.random())
+        : st.id === "menengah" ? lerp(0.95, 1.12, Math.random())
+        : lerp(0.85, 1.0, Math.random());
+      const hargaMaks = roundRp(Math.max(hargaTawar, Math.min(st.anggaranMaks, Math.max(persepsi, slot.harga) * multMaks)));
+      const kesabaranMaks = st.id === "kaya" ? 4 : st.id === "menengah" ? 4 : 5;
+      const tipe = siapHargaPas ? "tanya" : "tawar";
+      const speech =
+        tipe === "tanya"
+          ? `Permisi Mas, saya lewat lihat <b>${namaBarang}</b> ini. Harganya pas <b>${formatRp(hargaTawar)}</b> ya? Boleh saya pesan?`
+          : `Halo Mas, kebetulan mampir. Kalau <b>${namaBarang}</b>-nya saya tawar <b>${formatRp(hargaTawar)}</b> boleh?`;
+
+      state.sore.tawaranPending.push({
+        id: `twr_${Date.now()}_${offerCounter++}`,
+        pembeli: pembeli.nama,
+        pembeliId: pembeli.id,
+        statusId: st.id,
+        statusNama: st.nama,
+        statusBadge: st.badge,
+        anggaranMaks: st.anggaranMaks,
+        slotUid: slot.item.uid,
+        namaBarang,
+        tipe,
+        hargaPasang: slot.harga,
+        hargaTawar,
+        hargaMaks,
+        kesabaran: kesabaranMaks,
+        kesabaranMaks,
+        ronde: 0,
+        sudahCerita: false,
+        sudahTegas: false,
+        sudahBonus: false,
+        speech,
+      });
+
+      if (tipe === "tanya") {
+        state.sore.log.unshift(`🛎️ [${jam}] ${labelOrang} datang sendiri & ingin membeli ${namaBarang} (${formatRp(hargaTawar)})!`);
+      } else {
+        state.sore.log.unshift(`🛎️ [${jam}] ${labelOrang} datang sendiri & menawar ${namaBarang} di ${formatRp(hargaTawar)}!`);
+      }
+      if (state.sore.log.length > 25) state.sore.log.length = 25;
+      return {
+        ok: true,
+        statusId: st.id,
+        pembeli: pembeli.nama,
+        namaBarang,
+        tawaranBaru: 1,
+        pesan: `🛎️ ${pembeli.nama} (${st.nama}) mampir ke Etalase untuk ${namaBarang}!`,
+      };
+    }
+
+    state.sore.log.unshift(`👀 [${jam}] ${labelOrang} mampir sendiri melihat ${namaBarang}, lalu berlalu.`);
+    if (state.sore.log.length > 25) state.sore.log.length = 25;
+    return { ok: true, statusId: st.id, pembeli: pembeli.nama, namaBarang, tawaranBaru: 0 };
+  }
+
+  function jualSlot(state, itemUid, harga, namaPembeli, meta = {}) {
     const idx = state.etalase.findIndex((s) => s.item.uid === itemUid);
-    if (idx === -1) return false;
+    if (idx === -1) return { ok: false };
     const [slot] = state.etalase.splice(idx, 1);
     const t = D.TEMPLATE_MAP[slot.item.templateId];
     const modal = slot.item.hargaBeli || 0;
@@ -745,24 +843,57 @@ window.Loak.Engine = (() => {
     state.ringkasanHari.daftarTerjual.push({
       templateId: slot.item.templateId,
       nama: t?.nama || "Barang Antik",
+      kondisi: slot.item.kondisi,
       hargaBeli: modal,
       hargaJual: harga,
       untung: harga - modal,
     });
 
-    // Jika menjual replika dengan harga terlalu mahal, reputasi bisa sedikit turun
+    // Evaluasi reputasi penjualan & XP Level (hanya naik dari menjual barang!)
     const asli = hitungNilaiAsli(slot.item, state.pasar);
-    if (slot.item.keaslian === "replika" && harga > asli * 2.5) {
+    const isReplikaMahal = slot.item.keaslian === "replika" && harga > asli * 1.5;
+    const isRusakMahal = slot.item.kondisi < 45 && harga > asli * 1.35;
+    const isTerlaluMahal = harga > asli * 1.65;
+    const pembeliKecewa = meta.kesabaran !== undefined && meta.kesabaran <= 1;
+    const reputasiJelek = isReplikaMahal || isRusakMahal || isTerlaluMahal || pembeliKecewa;
+
+    if (isReplikaMahal) {
       state.reputasi = Math.max(0, state.reputasi - 3);
       state.ringkasanHari.repGain = (state.ringkasanHari.repGain || 0) - 3;
-      state.sore.log.unshift(`⚠️ ${namaPembeli} menyadari barang itu replika! (-3 Reputasi)`);
+      state.sore.log.unshift(`⚠️ ${namaPembeli} menyadari barang itu replika! (-3 Reputasi, +5 XP)`);
+    } else if (reputasiJelek) {
+      state.reputasi = Math.max(0, state.reputasi - 1);
+      state.ringkasanHari.repGain = (state.ringkasanHari.repGain || 0) - 1;
+      state.sore.log.unshift(`😕 ${namaPembeli} kurang puas dengan kondisi/harga ${t.nama}. (-1 Reputasi, +5 XP)`);
     } else {
       state.reputasi += 1;
       state.ringkasanHari.repGain = (state.ringkasanHari.repGain || 0) + 1;
     }
 
-    tambahLog(state, `Menjual ${t.nama} seharga ${formatRp(harga)}.`);
-    return true;
+    const xpDidapat = reputasiJelek ? 5 : 20;
+    state.level = Math.max(1, Math.floor(Number(state.level) || 1));
+    state.xp = Math.max(0, Math.floor(Number(state.xp) || 0)) + xpDidapat;
+    state.ringkasanHari.xpGain = (state.ringkasanHari.xpGain || 0) + xpDidapat;
+
+    let naikLevelCount = 0;
+    while (state.xp >= xpUntukLevel(state.level)) {
+      state.xp -= xpUntukLevel(state.level);
+      state.level += 1;
+      naikLevelCount += 1;
+    }
+    if (naikLevelCount > 0) {
+      state.ringkasanHari.levelUp = (state.ringkasanHari.levelUp || 0) + naikLevelCount;
+      tambahLog(state, `🎉 NAIK LEVEL! Kamu sekarang mencapai Level ${state.level}!`);
+    }
+
+    tambahLog(state, `Menjual ${t.nama} seharga ${formatRp(harga)} (+${xpDidapat} XP).`);
+    return {
+      ok: true,
+      xpDidapat,
+      reputasiJelek,
+      naikLevel: naikLevelCount > 0,
+      levelBaru: state.level,
+    };
   }
 
   function getOffer(state, tawaranId) {
@@ -777,12 +908,20 @@ window.Loak.Engine = (() => {
     const idx = state.sore.tawaranPending.findIndex((t) => t.id === tawaranId);
     if (idx === -1) return { ok: false, pesan: "Tawaran tidak ditemukan." };
     const [t] = state.sore.tawaranPending.splice(idx, 1);
-    jualSlot(state, t.slotUid, t.hargaTawar, t.pembeli);
+    const hasilJual = jualSlot(state, t.slotUid, t.hargaTawar, t.pembeli, { kesabaran: t.kesabaran });
     state.skill.menawar = Math.min(100, +(state.skill.menawar + 0.4).toFixed(1));
     const jam = formatJam(state.waktuMenit);
-    state.sore.log.unshift(`✅ [${jam}] ${t.pembeli} (${t.statusNama || "Menengah"}) sepakat membeli ${t.namaBarang} (${formatRp(t.hargaTawar)})!`);
+    const xpTag = hasilJual.ok ? ` (+${hasilJual.xpDidapat} XP${hasilJual.naikLevel ? `, 🎉 Level ${hasilJual.levelBaru}!` : ""})` : "";
+    state.sore.log.unshift(`✅ [${jam}] ${t.pembeli} (${t.statusNama || "Menengah"}) sepakat membeli ${t.namaBarang} (${formatRp(t.hargaTawar)})${xpTag}!`);
     if (state.etalase.length === 0) state.sore.sudahBuka = false;
-    return { ok: true, status: "terjual", pesan: `Terjual ke ${t.pembeli} seharga ${formatRp(t.hargaTawar)}!` };
+    return {
+      ok: true,
+      status: "terjual",
+      xpDidapat: hasilJual.xpDidapat || 0,
+      naikLevel: Boolean(hasilJual.naikLevel),
+      levelBaru: state.level,
+      pesan: `Terjual ke ${t.pembeli} seharga ${formatRp(t.hargaTawar)}!${xpTag}`,
+    };
   }
 
   function tolakTawaranPembeli(state, tawaranId) {
@@ -1146,6 +1285,8 @@ window.Loak.Engine = (() => {
     if (typeof parsed.waktuMenit !== "number") parsed.waktuMenit = C.JAM_BUKA_MENIT;
     if (typeof parsed.hariTanpaCicil !== "number") parsed.hariTanpaCicil = (Math.max(1, parsed.hari || 1) - 1) % C.INTERVAL_CICILAN;
     if (typeof parsed.cicilanPeriodeIni !== "number") parsed.cicilanPeriodeIni = 0;
+    if (typeof parsed.level !== "number" || parsed.level < 1) parsed.level = 1;
+    if (typeof parsed.xp !== "number" || parsed.xp < 0) parsed.xp = 0;
     if (typeof parsed.utangLunas !== "boolean") parsed.utangLunas = (parsed.utang || 0) <= 0;
     if (typeof parsed.sudahPopupLunas !== "boolean") parsed.sudahPopupLunas = parsed.utangLunas;
     parsed.statusAkhir = null; // Season 1 terus berlanjut tanpa layar Win/Game Over
@@ -1349,14 +1490,14 @@ window.Loak.Engine = (() => {
 
   return {
     clamp, lerp, sigmoid, randomInt, roundRp, formatRp, formatJam,
-    createInitialState, energiMaks, kapStok, kapEtalase, jamTutupMaks, totalBarangDimiliki,
+    createInitialState, energiMaks, kapStok, kapEtalase, jamTutupMaks, xpUntukLevel, totalBarangDimiliki,
     isTutupMalam, majukanWaktu,
     hitungNilaiAsli, estimasiNilai,
     rollRarity, generateItem, bukaSumber,
     inspeksi,
     mulaiTawar, tawar, puraPuraPergi, beriTahuNilaiAsli, selesaikanBeli,
     hitungZonaRestorasi, evaluasiPosisiRestorasi, restorasi,
-    taruhEtalase, tarikEtalase, pickPembeli, panggilPelanggan, simulasiSore,
+    taruhEtalase, tarikEtalase, pickPembeli, panggilPelanggan, simulasiPengunjungAcak, simulasiSore,
     terimaTawaranPembeli, tolakTawaranPembeli, tawarBalikPembeli, ceritakanBarang, tahanHarga, beriBonusKecil,
     cekLore, pilihLore,
     sisaHariJatuhTempo, bayarUtang, pinjamDarurat, hargaUpgrade, beliUpgrade, updateTren, lanjutHari,

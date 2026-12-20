@@ -2,7 +2,7 @@
 <html lang="id">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#3b2c1e" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -12,7 +12,7 @@
   <meta name="google-adsense-account" content="ca-pub-4626501946259699" />
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-4626501946259699" crossorigin="anonymous"></script>
   <script data-cfasync="false" src="https://bauval.org/14/4df68f468c1f32056176984055a76b3a"></script>
-  <link rel="stylesheet" href="style.css?v=11" />
+  <link rel="stylesheet" href="style.css?v=19" />
 </head>
 <body>
   <div class="viewport">
@@ -21,6 +21,7 @@
       <div class="top-left" id="topLeft"></div>
       <div class="top-right" id="topRight"></div>
       <div class="top-btns">
+        <button class="icon-btn" id="btnSponsorAd" title="Bonus Sponsor / Iklan (+2 Energi, 1×/hari)">🎁</button>
         <button class="icon-btn" id="btnHelp" title="Tutorial & Cara Main">❓</button>
         <button class="icon-btn" id="btnSlots" title="Save / Load Slot & Menu Utama">💾</button>
         <button class="icon-btn" id="btnTren" title="Tren & Event Pasar">📈</button>
@@ -36,15 +37,9 @@
       <!-- Banner Misi Pemandu (muncul saat hari pertama agar pemain tidak bingung) -->
       <div class="quest-banner hidden" id="questBanner"></div>
 
-      <!-- Petunjuk Kontrol (pojok kiri bawah) -->
-      <div class="walk-hint" id="walkHint">
-        <span><kbd>A</kbd><kbd>D</kbd> / <kbd>W</kbd><kbd>S</kbd> Jalan</span>
-        <span><kbd>E</kbd> Buka Lapak</span>
-        <span>Klik untuk jalan</span>
-      </div>
-
-      <!-- D-Pad Sentuh (pojok kanan bawah) -->
+      <!-- Kontrol Gabungan (D-Pad + Petunjuk Singkat + Tombol Tutup ✕) -->
       <div class="touch-pad" id="touchPad">
+        <button class="pad-close-x" id="btnClosePad" title="Hapus / sembunyikan kontrol">✕</button>
         <button class="pad-btn" data-dir="up" aria-label="Atas">▲</button>
         <div class="pad-mid">
           <button class="pad-btn" data-dir="left" aria-label="Kiri">◄</button>
@@ -52,7 +47,9 @@
           <button class="pad-btn" data-dir="right" aria-label="Kanan">►</button>
         </div>
         <button class="pad-btn" data-dir="down" aria-label="Bawah">▼</button>
+        <div class="pad-mini-hint">WASD / E / Klik</div>
       </div>
+      <button class="pad-reopen-btn hidden" id="btnShowPad" title="Tampilkan kembali kontrol D-Pad">🎮</button>
 
       <!-- Overlay Kartu & Dialog (tengah + kanan seperti referensi) -->
       <div class="overlay hidden" id="overlay"></div>
@@ -66,12 +63,12 @@
   <div class="toast" id="toast"></div>
 
   <!-- Script: Data -> Art -> Engine -> DB -> World -> UI -->
-  <script src="js/data.js?v=11"></script>
-  <script src="js/art.js?v=11"></script>
-  <script src="js/engine.js?v=11"></script>
-  <script src="js/db.js?v=11"></script>
-  <script src="js/world.js?v=11"></script>
-  <script src="js/ui.js?v=11"></script>
-  <script src="js/ads.js?v=11"></script>
+  <script src="js/data.js?v=19"></script>
+  <script src="js/art.js?v=19"></script>
+  <script src="js/engine.js?v=19"></script>
+  <script src="js/db.js?v=19"></script>
+  <script src="js/world.js?v=19"></script>
+  <script src="js/ui.js?v=19"></script>
+  <script src="js/ads.js?v=19"></script>
 </body>
 </html>

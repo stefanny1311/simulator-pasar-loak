@@ -22,8 +22,10 @@ html, body {
   margin: 0;
   padding: 0;
   width: 100%;
+  max-width: 100%;
   height: 100%;
   overflow: hidden;
+  -webkit-text-size-adjust: 100%;
   font-family: "Segoe UI", "Trebuchet MS", system-ui, sans-serif;
   color: var(--ink-dark);
   background: #e6cfa8;
@@ -32,9 +34,11 @@ html, body {
 .viewport {
   display: flex;
   flex-direction: column;
-  width: 100vw;
+  width: 100%;
+  max-width: 100vw;
   height: 100vh;
   height: 100dvh;
+  overflow: hidden;
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
@@ -1295,10 +1299,15 @@ kbd {
 .et-body {
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 12px 10px 8px;
+  padding: 12px 10px 14px;
   display: flex;
   flex-direction: column;
   gap: 12px;
+  min-height: 0;
+  flex: 1;
+}
+.et-body > * {
+  flex-shrink: 0;
 }
 
 /* Rel Kuningan + Tombol Panggil Pelanggan */
@@ -1640,11 +1649,15 @@ kbd {
 
 @media (max-width: 860px) {
   .et-shelf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .et-bottom { grid-template-columns: 1fr; }
+  .et-bottom { grid-template-columns: 1fr; min-height: auto; }
+  .et-crate { min-height: 110px; overflow: visible; }
+  .et-burlap { max-height: none; overflow: visible; }
 }
 @media (max-width: 520px) {
-  .et-shelf-grid { grid-template-columns: 1fr; }
-  .et-title { font-size: 1rem; }
+  .et-shelf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .et-empty-slot { min-height: 112px; padding: 8px 6px 6px; }
+  .et-card { min-height: 132px; padding: 8px; }
+  .et-title { font-size: 0.96rem; }
   .et-call-btn { font-size: 0.84rem; padding: 9px 16px; }
 }
 
@@ -3523,6 +3536,10 @@ kbd {
   font-size: 1rem;
 }
 .topbar .icon-btn:hover { filter: brightness(1.07); transform: translateY(-1px); }
+.topbar #btnSponsorAd {
+  background: linear-gradient(180deg, #fbd268 0%, #e59c2d 100%);
+  border-color: #6b3e10;
+}
 .topbar #btnHelp {
   background: linear-gradient(180deg, #c95843 0%, #9b3826 100%);
   color: #fff;
@@ -3552,4 +3569,327 @@ kbd {
   .hud-clock-time { font-size: 0.76rem; }
   .hud-card { padding: 3px 7px; flex-shrink: 0; }
   .hud-eseg { width: 7px; height: 6px; }
+}
+
+
+/* =====================================================================
+   TAMPILAN KONDISI BARANG (RUSAK / MENENGAH / BAGUS) & BAR XP LEVEL
+   ===================================================================== */
+.inspect-img-wrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.inspect-cond-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.cond-rusak {
+  filter: sepia(0.32) saturate(0.68) contrast(1.06) brightness(0.92);
+}
+.cond-menengah {
+  filter: sepia(0.1) saturate(0.92);
+}
+.cond-bagus {
+  filter: saturate(1.12) brightness(1.04) drop-shadow(0 0 6px rgba(250, 204, 21, 0.35));
+}
+
+.cond-tier-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.67rem;
+  font-weight: 800;
+  border: 1.2px solid currentColor;
+  vertical-align: middle;
+}
+.cond-tier-badge.rusak { background: #fee2e2; color: #b91c1c; }
+.cond-tier-badge.menengah { background: #fef3c7; color: #92400e; }
+.cond-tier-badge.bagus { background: #dcfce7; color: #166534; }
+
+.hud-xp-bar {
+  width: 100%;
+  min-width: 112px;
+  height: 5px;
+  border-radius: 999px;
+  background: #6b4a26;
+  border: 1px solid #3d240e;
+  overflow: hidden;
+  margin: 1px 0;
+}
+.hud-xp-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #4ade80 0%, #22c55e 100%);
+  transition: width 0.25s ease;
+}
+
+
+/* =====================================================================
+   PERBAIKAN RESPONSIF HP (OVERRIDE FINAL — BESAR, JELAS, ANTI-ZOOM OUT)
+   ===================================================================== */
+@media (max-width: 960px) {
+  .topbar {
+    width: 100%;
+    max-width: 100vw;
+    height: auto !important;
+    flex-wrap: wrap !important;
+    padding: 7px 9px !important;
+    gap: 6px !important;
+    overflow: hidden;
+  }
+  .top-left {
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: 6px;
+    flex-wrap: nowrap;
+    overflow: hidden;
+  }
+  .top-btns {
+    flex-shrink: 0;
+    gap: 5px;
+  }
+  .top-right {
+    order: 3;
+    flex: 0 0 100%;
+    width: 100%;
+    max-width: 100%;
+    margin-left: 0 !important;
+    justify-content: flex-start;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 7px;
+    padding-bottom: 2px;
+  }
+  .top-right::-webkit-scrollbar { display: none; }
+  .walk-hint { display: none !important; }
+}
+
+@media (max-width: 768px) {
+  .hud-brand,
+  .hud-user-leather,
+  .hud-watch-svg { display: none !important; }
+
+  .topbar {
+    padding: 5px 7px !important;
+    gap: 5px 4px !important;
+  }
+  .top-left {
+    gap: 4px;
+  }
+  .hud-day-plaque {
+    padding: 3px 8px;
+    font-size: 0.72rem;
+    border-radius: 7px;
+    flex-shrink: 0;
+  }
+  .hud-day-plaque::before,
+  .hud-day-plaque::after { display: none; }
+
+  .hud-clock-box {
+    padding: 2px 5px;
+    gap: 4px;
+    border-radius: 7px;
+    flex-shrink: 0;
+  }
+  .hud-clock-time { font-size: 0.71rem; }
+  .hud-status-pill { padding: 1.5px 5px; font-size: 0.63rem; gap: 3px; }
+  .hud-status-pill .hud-dot { width: 5px; height: 5px; }
+
+  .top-btns { gap: 3px; }
+  .topbar .icon-btn {
+    width: 27px;
+    height: 27px;
+    font-size: 0.82rem;
+    border-radius: 7px;
+    border-width: 1.6px;
+  }
+
+  /* Kartu status 2x2 grid di HP — semua 4 kartu (Uang, Utang, Energi, Level) terlihat utuh tanpa terpotong! */
+  .top-right {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px !important;
+    padding-bottom: 0 !important;
+    overflow: visible !important;
+  }
+  .hud-card {
+    width: 100%;
+    min-width: 0;
+    padding: 3px 6px;
+    gap: 4px;
+    border-radius: 7px;
+    border-width: 1.5px;
+    overflow: hidden;
+  }
+  .hud-card-txt { min-width: 0; flex: 1; }
+  .hud-card-ico { font-size: 0.85rem; flex-shrink: 0; }
+  .hud-card-lbl { font-size: 0.58rem; }
+  .hud-card-lbl-strong { font-size: 0.64rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hud-card-val { font-size: 0.72rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hud-card-sub { font-size: 0.57rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hud-eseg { width: 5px; height: 5px; }
+  .hud-xp-bar { min-width: 0; width: 100%; height: 4px; }
+  .hud-rep-rank { font-size: 0.56rem; padding: 1px 4px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* Semua Modal & Menu Utama proporsional di HP */
+  .overlay {
+    padding: 8px 8px 14px !important;
+    align-items: center;
+  }
+  .comic-card,
+  .menu-card,
+  .card-md,
+  .card-wide,
+  .card-bengkel,
+  .et-cabinet {
+    width: calc(100vw - 16px) !important;
+    max-width: calc(100vw - 16px) !important;
+    max-height: calc(100dvh - 96px) !important;
+  }
+  .comic-head h2 { font-size: 1.02rem; }
+  .comic-head h3 { font-size: 0.94rem; }
+  .comic-body { padding: 11px; font-size: 0.86rem; }
+  .choice-btn {
+    padding: 9px 12px;
+    font-size: 0.86rem;
+    border-radius: 9px;
+  }
+  .choice-sub { font-size: 0.72rem; margin-top: 2px; }
+  .btn-sm { padding: 6px 10px; font-size: 0.78rem; }
+
+  /* D-Pad pas untuk jempol, tepat di atas dock alur (tidak ketutup ▼) */
+  .touch-pad {
+    right: 10px !important;
+    bottom: 94px !important;
+    gap: 3px !important;
+    opacity: 0.92;
+  }
+  .pad-mid { gap: 3px !important; }
+  .pad-btn {
+    width: 38px !important;
+    height: 34px !important;
+    font-size: 0.92rem !important;
+    border-radius: 8px !important;
+    border-width: 1.8px !important;
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.24);
+  }
+
+  /* Dock alur bawah 5 kolom pas 100% layar HP tanpa ada tombol terpotong */
+  .phase-dock {
+    left: 6px !important;
+    right: 6px !important;
+    bottom: 6px !important;
+    transform: none !important;
+    max-width: none !important;
+    width: auto !important;
+    padding: 5px 6px !important;
+    border-radius: 11px !important;
+  }
+  .phase-note {
+    font-size: 0.64rem !important;
+    max-width: 100% !important;
+    white-space: normal !important;
+    text-align: center;
+    line-height: 1.25;
+  }
+  .phase-row {
+    display: grid !important;
+    grid-template-columns: 0.96fr 1fr 1.08fr 1.28fr 0.98fr !important;
+    gap: 3px !important;
+    width: 100% !important;
+    overflow: visible !important;
+  }
+  .phase-arrow { display: none !important; }
+  .phase-pill {
+    width: 100% !important;
+    min-width: 0 !important;
+    padding: 5px 1px !important;
+    font-size: 0.61rem !important;
+    text-align: center !important;
+    white-space: nowrap !important;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+@media (max-width: 400px) {
+  .topbar .icon-btn {
+    width: 24px;
+    height: 24px;
+    font-size: 0.74rem;
+  }
+  .hud-day-plaque { padding: 2px 6px; font-size: 0.68rem; }
+  .hud-clock-time { font-size: 0.67rem; }
+}
+
+
+/* Kontrol Gabungan (D-Pad + Mini Hint + Tombol Tutup ✕ + Tombol 🎮) */
+.pad-close-x {
+  position: absolute;
+  top: -10px;
+  right: -6px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1.6px solid var(--ink);
+  background: #f8dcd8;
+  color: var(--danger);
+  font-size: 0.7rem;
+  font-weight: 900;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 2;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.22);
+}
+.pad-close-x:hover { background: #f2bdb5; }
+
+.pad-mini-hint {
+  margin-top: 2px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(251, 245, 232, 0.9);
+  border: 1.4px solid var(--ink);
+  font-size: 0.63rem;
+  font-weight: 800;
+  color: var(--ink-dark);
+  white-space: nowrap;
+}
+
+.pad-reopen-btn {
+  position: absolute;
+  right: 12px;
+  bottom: 16px;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1.8px solid var(--ink);
+  background: rgba(251, 245, 232, 0.9);
+  font-size: 1rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 6;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+  opacity: 0.82;
+}
+.pad-reopen-btn:hover { opacity: 1; background: var(--tan); }
+.pad-reopen-btn.hidden { display: none; }
+
+@media (max-width: 768px) {
+  .pad-mini-hint { display: none; }
+  .pad-reopen-btn { right: 10px; bottom: 94px; width: 32px; height: 32px; font-size: 0.92rem; }
 }

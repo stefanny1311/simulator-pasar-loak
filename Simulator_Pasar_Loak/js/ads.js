@@ -70,5 +70,17 @@ window.Loak.Ads = (() => {
     init();
   }
 
-  return { CLIENT_ID, init };
+  const DIRECT_AD_FALLBACK = "https://acidic-deal.com/DiSmf5";
+
+  function openDirectAd() {
+    const url = window.Loak.DATA?.CONFIG?.DIRECT_AD_URL || DIRECT_AD_FALLBACK;
+    try {
+      window.open(url, "_blank", "noopener,noreferrer");
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  return { CLIENT_ID, init, openDirectAd };
 })();

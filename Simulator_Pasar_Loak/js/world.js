@@ -607,7 +607,8 @@ window.Loak.World = (() => {
         // Papan nama kayu gantung (gaya ligne-claire seperti gambar referensi)
         const isClosed = !!(state.pasar.tutupMalam && s.type === "sumber");
         const isSleepCall = !!(state.pasar.tutupMalam && s.id === "kasir");
-        ctx.fillStyle = isClosed ? "rgba(218, 210, 196, 0.85)" : isNear || isSleepCall ? "#f2d096" : "rgba(251, 245, 232, 0.94)";
+        const pendingOffers = s.id === "etalase" ? (state.sore?.tawaranPending?.length || 0) : 0;
+        ctx.fillStyle = isClosed ? "rgba(218, 210, 196, 0.85)" : isNear || isSleepCall || pendingOffers > 0 ? "#f2d096" : "rgba(251, 245, 232, 0.94)";
         ctx.strokeStyle = isNear ? "#2b1f14" : "#3b2c1e";
         ctx.lineWidth = isNear ? 2.8 : 2;
         ctx.beginPath();
@@ -625,9 +626,13 @@ window.Loak.World = (() => {
         ctx.font = "bold 12.5px Segoe UI, sans-serif";
         ctx.textAlign = "center";
         ctx.fillText(`${s.icon} ${s.label}`, sx + 4, signY + 18);
-        ctx.fillStyle = isClosed ? "#a6261b" : isSleepCall ? "#236943" : "#6e5a44";
-        ctx.font = isClosed || isSleepCall ? "bold 10px Segoe UI, sans-serif" : "10.5px Segoe UI, sans-serif";
-        ctx.fillText(isClosed ? "🌙 TUTUP (Malam)" : isSleepCall ? "🌙 Waktunya Tidur!" : s.sub, sx + 4, signY + 32);
+        ctx.fillStyle = isClosed ? "#a6261b" : isSleepCall ? "#236943" : pendingOffers > 0 ? "#b45309" : "#6e5a44";
+        ctx.font = isClosed || isSleepCall || pendingOffers > 0 ? "bold 10px Segoe UI, sans-serif" : "10.5px Segoe UI, sans-serif";
+        ctx.fillText(
+          isClosed ? "🌙 TUTUP (Malam)" : isSleepCall ? "🌙 Waktunya Tidur!" : pendingOffers > 0 ? `🛎️ ${pendingOffers} Pembeli Menunggu!` : s.sub,
+          sx + 4,
+          signY + 32
+        );
 
         // Prompt interaksi [E] saat dekat
         if (isNear && !isPaused()) {

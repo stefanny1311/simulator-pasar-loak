@@ -25,6 +25,7 @@ window.Loak.DATA = (() => {
     JAM_TUTUP_MENIT: 21 * 60, // 21:00 WIB (pasar & etalase otomatis tutup)
     ADSENSE_CLIENT: "ca-pub-4626501946259699",
     ADSENSE_SLOT_ID: "",      // Opsional: isi 10 digit Ad Unit Slot ID dari dashboard AdSense
+    DIRECT_AD_URL: "https://acidic-deal.com/DiSmf5", // Direct Link Iklan / Sponsor
   };
 
   const KATEGORI = {

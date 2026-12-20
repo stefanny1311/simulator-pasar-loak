@@ -24,12 +24,16 @@
   let activeSumberId = null;
   let toastTimer = null;
   const TUTORIAL_KEY = "simulator_pasar_loak_tutorial_v2";
+  const PAD_HIDDEN_KEY = "loak_pad_hidden_v1";
+  let padHidden = (() => { try { return localStorage.getItem(PAD_HIDDEN_KEY) === "1"; } catch (_) { return false; } })();
   let questDismissed = false;
   let lastShownMinute = -1;
   // Anti-spam Panggil Pelanggan: jika klik 3x berturut-turut dalam 6 detik -> jeda 10 detik
   let callSpamTimestamps = [];
   let callCooldownUntil = 0;
   let callCooldownTimer = null;
+  // Timer pengunjung acak datang sendiri ke Etalase tanpa perlu dipanggil
+  let walkInTimer = 8 + Math.random() * 7;
 
   function stopCallCooldownTimer() {
     if (callCooldownTimer) {
@@ -55,6 +59,24 @@
     toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
   }
 
+  function syncTouchPadVisibility() {
+    const pad = $("touchPad");
+    const reopen = $("btnShowPad");
+    if (!pad) return;
+    if (overlayOpen) {
+      pad.style.display = "none";
+      if (reopen) reopen.classList.add("hidden");
+      return;
+    }
+    if (padHidden) {
+      pad.style.display = "none";
+      if (reopen) reopen.classList.remove("hidden");
+    } else {
+      pad.style.display = "";
+      if (reopen) reopen.classList.add("hidden");
+    }
+  }
+
   function showOverlay(html, kind = null) {
     stopRepairLoop();
     stopCallCooldownTimer();
@@ -63,8 +85,7 @@
     $("overlay").classList.remove("hidden");
     overlayOpen = true;
     activeOverlayKind = kind;
-    $("walkHint").style.display = "none";
-    $("touchPad").style.display = "none";
+    syncTouchPadVisibility();
     $("questBanner").classList.add("hidden");
     const hideDock = kind === "menu" || kind === "slots-menu" || kind === "auth" || kind === "eval";
     $("phaseDock").style.display = hideDock ? "none" : "";
@@ -84,8 +105,7 @@
     repairAnim.lastResult = null;
     lastInspectMsg = "";
     lastNpcSpeech = "";
-    $("walkHint").style.display = "";
-    $("touchPad").style.display = "";
+    syncTouchPadVisibility();
     $("phaseDock").style.display = "";
     renderQuestBanner();
   }
@@ -148,6 +168,22 @@
         renderQuestBanner();
         if (activeOverlayKind === "etalase") openEtalaseOverlay();
         else if (activeOverlayKind === "sumber" && activeSumberId) openSumberOverlay(activeSumberId);
+      } else if (state.etalase.length > 0 && !E.isTutupMalam(state)) {
+        // Pengunjung acak bisa datang sendiri untuk melihat / memesan barang tanpa harus dipanggil
+        walkInTimer -= dt;
+        if (walkInTimer <= 0) {
+          walkInTimer = 9 + Math.random() * 10;
+          const res = E.simulasiPengunjungAcak(state);
+          if (res.ok) {
+            world.spawnShoppers(1, [res.statusId]);
+            if (res.tawaranBaru > 0) {
+              E.saveGame(state);
+              showToast(res.pesan);
+              render();
+              if (activeOverlayKind === "etalase") openEtalaseOverlay();
+            }
+          }
+        }
       }
     },
   });
@@ -163,13 +199,35 @@
     btn.addEventListener("pointercancel", off);
   });
   $("btnPadAct").addEventListener("click", () => world.interactNearest());
+  if ($("btnClosePad")) {
+    $("btnClosePad").addEventListener("click", () => {
+      padHidden = true;
+      try { localStorage.setItem(PAD_HIDDEN_KEY, "1"); } catch (_) {}
+      syncTouchPadVisibility();
+      showToast("Kontrol disembunyikan. Klik 🎮 di pojok kanan jika ingin memunculkan lagi.");
+    });
+  }
+  if ($("btnShowPad")) {
+    $("btnShowPad").addEventListener("click", () => {
+      padHidden = false;
+      try { localStorage.removeItem(PAD_HIDDEN_KEY); } catch (_) {}
+      syncTouchPadVisibility();
+    });
+  }
+  syncTouchPadVisibility();
 
   // --- Helper ---
   function kondisiLabel(val) {
-    if (val >= 85) return "Sangat Mulus";
-    if (val >= 65) return "Cukup Terawat";
-    if (val >= 40) return "Berdebu & Berkarat";
-    return "Usang & Rusak";
+    if (val >= 80) return "Bagus";
+    if (val >= 45) return "Menengah";
+    return "Rusak";
+  }
+
+  function kondisiBadge(val) {
+    const tier = Art.kondisiTier(val);
+    if (tier === "bagus") return `<span class="cond-tier-badge bagus">✨ Bagus</span>`;
+    if (tier === "menengah") return `<span class="cond-tier-badge menengah">🟡 Menengah</span>`;
+    return `<span class="cond-tier-badge rusak">💔 Rusak</span>`;
   }
 
   function rarityBadge(key) {
@@ -199,9 +257,12 @@
 
   // --- Render Top Bar (Gaya Kayu Antik & Kuningan) & Bottom Phase Dock ---
   function renderTopBar() {
-    const repLv = Math.max(1, Math.floor(state.reputasi / 15) + 1);
-    const stars = "⭐".repeat(Math.min(5, repLv));
-    const rankName = repRankTitle(repLv);
+    const curLv = Math.max(1, Math.floor(Number(state.level) || 1));
+    const curXp = Math.max(0, Math.floor(Number(state.xp) || 0));
+    const xpNeed = E.xpUntukLevel(curLv);
+    const xpPct = Math.min(100, Math.round((curXp / Math.max(1, xpNeed)) * 100));
+    const stars = "⭐".repeat(Math.min(5, curLv));
+    const rankName = repRankTitle(curLv);
     const tutup = E.isTutupMalam(state);
     const jamTxt = E.formatJam(state.waktuMenit ?? D.CONFIG.JAM_BUKA_MENIT);
     const eMax = E.energiMaks(state);
@@ -273,10 +334,11 @@
           <div class="hud-energy-segs">${segsHtml}</div>
         </div>
       </div>
-      <div class="hud-card hud-rep">
+      <div class="hud-card hud-rep" title="Level hanya naik dari menjual barang (+20 XP jika penjualan bagus, +5 XP jika reputasi penjualan jelek). Reputasi: ${state.reputasi}">
         <div class="hud-card-txt" style="align-items:center">
-          <b class="hud-card-lbl-strong">Reputasi: ${stars}</b>
-          <span class="hud-rep-rank">Level ${repLv}: ${rankName}</span>
+          <b class="hud-card-lbl-strong">Lv.${curLv} ${stars} <span style="font-weight:700;color:#6c5032">(${curXp}/${xpNeed} XP)</span></b>
+          <div class="hud-xp-bar"><div class="hud-xp-fill" style="width:${xpPct}%"></div></div>
+          <span class="hud-rep-rank">${rankName} • Rep ${state.reputasi}</span>
         </div>
       </div>
     `;
@@ -807,7 +869,7 @@
         </div>
         <div class="comic-body">
           <div class="inspect-viewport" id="inspectViewport" style="${interactive ? "" : "cursor:default"}" title="${interactive ? "Klik untuk memeriksa dengan alat aktif" : ""}">
-            ${Art.itemIllustration(t)}
+            ${Art.itemIllustration(t, item.kondisi)}
             ${interactive ? `<div class="lens-fx mode-${activeTool}" id="lensFx"></div>` : ""}
             ${interactive ? `<span class="inspect-tap-hint">${toolDone ? "Alat ini sudah dipakai" : `Klik untuk cek (${D.ALAT[activeTool].nama})`}</span>` : ""}
           </div>
@@ -922,13 +984,13 @@
               return `
               <div class="shop-item-card ${item.terjualAtauPergi ? "disabled" : ""}">
                 <div class="shop-item-top">
-                  <div class="shop-item-art">${Art.itemTransparentSvg(t)}</div>
+                  <div class="shop-item-art">${Art.itemTransparentSvg(t, "bench-item-svg", item.kondisi)}</div>
                   <div class="shop-item-info">
                     <div class="shop-item-head">
                       <div class="shop-item-name">${esc(t.nama)}</div>
                       ${rarityBadge(t.rarity)}
                     </div>
-                    <div class="shop-item-meta">${esc(D.KATEGORI[t.kategori].nama)} • ${t.era}</div>
+                    <div class="shop-item-meta">${esc(D.KATEGORI[t.kategori].nama)} • ${t.era} ${kondisiBadge(item.kondisi)}</div>
                     <div class="shop-item-meta">Kondisi ${item.kondisi}% • Est: ${E.formatRp(est.min)}–${E.formatRp(est.maks)}</div>
                   </div>
                 </div>
@@ -1390,7 +1452,7 @@
               <div class="bengkel-panel-banner">Barang &amp; Tindakan</div>
               <div class="bengkel-item-inner">
                 <div class="bengkel-item-row">
-                  <div class="bengkel-thumb-frame">${Art.itemTransparentSvg(t)}</div>
+                  <div class="bengkel-thumb-frame">${Art.itemTransparentSvg(t, "bench-item-svg", item.kondisi)}</div>
                   <div style="flex:1;min-width:0">
                     <div class="shop-item-head">
                       <div class="shop-item-name" style="font-size:0.95rem">${esc(t.nama)}</div>
@@ -1400,7 +1462,7 @@
                     <div class="muted">Est: ${E.formatRp(est.min)}–${E.formatRp(est.maks)}</div>
                   </div>
                 </div>
-                <div class="muted" style="margin-top:2px">🔧 Kondisi: <b>${item.kondisi}%</b></div>
+                <div class="muted" style="margin-top:2px;display:flex;align-items:center;gap:6px">🔧 Kondisi: <b>${item.kondisi}%</b> ${kondisiBadge(item.kondisi)}</div>
                 <div class="bengkel-cond-bar"><div class="bengkel-cond-fill" style="width:${item.kondisi}%"></div></div>
                 ${hasPatina ? `<div class="muted" style="color:var(--danger);font-weight:700">⚠️ Ada Patina Asli: Poles / Repaint menghapusnya!</div>` : ""}
                 <div class="bengkel-action-stack">
@@ -1451,7 +1513,7 @@
                 ${WORKBENCH_BG_SVG}
                 <div class="proses-item-wrap">
                   <div class="proses-item-shadow"></div>
-                  ${Art.itemTransparentSvg(t)}
+                  ${Art.itemTransparentSvg(t, "bench-item-svg", item.kondisi)}
                 </div>
                 ${buildProsesFxSvg(bengkelAksiId, resObj?.kualitas)}
               </div>
@@ -1551,9 +1613,9 @@
             <span class="et-seal" style="background:${r.warna}">${esc(r.nama)}</span>
             <div class="et-card-name">${t.ikon} ${esc(t.nama)}</div>
             <div class="et-card-mid">
-              <div class="et-thumb">${Art.itemIllustration(t)}</div>
+              <div class="et-thumb">${Art.itemIllustration(t, slot.item.kondisi)}</div>
               <div class="et-card-stats">
-                <div class="et-cond-txt">Kondisi: ${slot.item.kondisi}%</div>
+                <div class="et-cond-txt">Kondisi: ${slot.item.kondisi}% ${kondisiBadge(slot.item.kondisi)}</div>
                 <div class="bar-wrap"><div class="bar-fill ${condCls}" style="width:${slot.item.kondisi}%"></div></div>
                 <div class="et-price-tag">Harga:<br>${E.formatRp(slot.harga)}</div>
               </div>
@@ -1646,7 +1708,7 @@
               ${
                 tutup
                   ? "Sudah malam! Pergi ke Kasir & Tidur untuk evaluasi dan lanjut besok pukul 06:00 WIB."
-                  : `Bebas panggil pelanggan tanpa menambah jam! (Spam 3× berturut-turut = jeda 10 detik)`
+                  : `Pelanggan bisa datang sendiri secara acak, atau klik Panggil Pelanggan! (Spam 3× = jeda 10 dtk)`
               }
             </div>
           </div>
@@ -1840,9 +1902,11 @@
     const cicilanDibayar = Number(r.cicilanDibayar) || 0;
     const untungBersih = totalMasuk - biayaBeli - biayaRestorasi - cicilanDibayar;
 
-    const repLv = Math.max(1, Math.floor(state.reputasi / 15) + 1);
-    const stars = "⭐".repeat(Math.min(5, repLv));
-    const repGain = Number(r.repGain) || 0;
+    const curLv = Math.max(1, Math.floor(Number(state.level) || 1));
+    const curXp = Math.max(0, Math.floor(Number(state.xp) || 0));
+    const xpNeed = E.xpUntukLevel(curLv);
+    const stars = "⭐".repeat(Math.min(5, curLv));
+    const xpGain = Number(r.xpGain) || 0;
 
     const sisaHari = E.sisaHariJatuhTempo(state);
     const tercicil = state.cicilanPeriodeIni || 0;
@@ -1855,7 +1919,7 @@
       ? daftarTerjual
           .map((it) => {
             const tpl = D.TEMPLATE_MAP[it.templateId];
-            const thumb = tpl ? Art.itemTransparentSvg(tpl) : `<span style="font-size:1.3rem">📦</span>`;
+            const thumb = tpl ? Art.itemTransparentSvg(tpl, "bench-item-svg", it.kondisi) : `<span style="font-size:1.3rem">📦</span>`;
             const untung = Number(it.untung) || 0;
             return `
               <div class="eval-sold-item">
@@ -1923,7 +1987,7 @@
               <span class="sep">|</span>
               <span>Utang: <b style="color:${lunas ? "var(--ok)" : "var(--danger)"}">${lunas ? "LUNAS ✓" : E.formatRp(state.utang)}</b></span>
               <span class="sep">|</span>
-              <span>Reputasi: ${stars} <span style="color:${repGain >= 0 ? "var(--ok)" : "var(--danger)"}">(${repGain >= 0 ? "+" : ""}${repGain} Rep)</span></span>
+              <span>Level ${curLv} ${stars} <span style="color:var(--ok)">(${curXp}/${xpNeed} XP${xpGain > 0 ? `, +${xpGain}` : ""})</span></span>
             </div>
             <button class="eval-back-btn" id="btnCloseOverlay" title="Kembali ke pasar">✕ Pasar</button>
           </div>
@@ -2473,6 +2537,20 @@
     renderTopBar();
   });
 
+  if ($("btnSponsorAd")) {
+    $("btnSponsorAd").onclick = () => {
+      window.Loak.Ads?.openDirectAd?.();
+      if (!state.ringkasanHari.bonusIklanDipakai) {
+        state.ringkasanHari.bonusIklanDipakai = true;
+        state.energi = Math.min(E.energiMaks(state) + 2, state.energi + 2);
+        E.saveGame(state);
+        renderTopBar();
+        showToast("🎁 Terima kasih mendukung game! Kamu mendapat +2 Energi hari ini.");
+      } else {
+        showToast("🎁 Terima kasih sudah mengunjungi sponsor! (Bonus energi bisa diklaim lagi besok)");
+      }
+    };
+  }
   $("btnHelp").onclick = () => openTutorialOverlay(0);
   $("btnSlots").onclick = async () => {
     await E.saveGame(state, E.getActiveSlot(), { immediate: true });

@@ -265,20 +265,83 @@ window.Loak.Art = (() => {
     return ITEM_SHAPES[template?.id] || ITEM_SHAPES.gelas_kaleng;
   }
 
-  function itemIllustration(template) {
+  function kondisiTier(kondisi) {
+    if (typeof kondisi !== "number" || Number.isNaN(kondisi)) return "normal";
+    if (kondisi < 45) return "rusak";
+    if (kondisi < 80) return "menengah";
+    return "bagus";
+  }
+
+  function conditionOverlaySvg(kondisi) {
+    const tier = kondisiTier(kondisi);
+    if (tier === "rusak") {
+      return `
+        <g class="cond-fx cond-fx-rusak" pointer-events="none">
+          <!-- Bercak karat & kotoran -->
+          <ellipse cx="76" cy="96" rx="16" ry="9" fill="#6b3e1b" opacity="0.42"/>
+          <ellipse cx="128" cy="72" rx="13" ry="8" fill="#5c3518" opacity="0.38"/>
+          <circle cx="94" cy="112" r="6" fill="#7c4720" opacity="0.4"/>
+          <circle cx="116" cy="108" r="5" fill="#4b321d" opacity="0.35"/>
+          <!-- Garis retakan tajam -->
+          <path d="M68 58 L84 78 L78 96 L92 114" fill="none" stroke="#24140a" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M84 78 L98 84" fill="none" stroke="#24140a" stroke-width="1.8" stroke-linecap="round"/>
+          <path d="M134 54 L122 72 L130 88 L118 106" fill="none" stroke="#24140a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M122 72 L110 76" fill="none" stroke="#24140a" stroke-width="1.6" stroke-linecap="round"/>
+          <!-- Serpihan & debu kusam -->
+          <polygon points="56,124 62,120 65,127" fill="#5c3d22" opacity="0.7"/>
+          <polygon points="142,122 149,119 147,127" fill="#5c3d22" opacity="0.65"/>
+        </g>`;
+    }
+    if (tier === "menengah") {
+      return `
+        <g class="cond-fx cond-fx-menengah" pointer-events="none">
+          <!-- Goresan halus & sedikit debu -->
+          <path d="M74 74 L90 84 M118 68 L130 78 M86 106 L102 102" fill="none" stroke="#4a3723" stroke-width="1.6" stroke-linecap="round" opacity="0.5"/>
+          <circle cx="70" cy="104" r="3" fill="#8b7355" opacity="0.45"/>
+          <circle cx="134" cy="96" r="3.5" fill="#8b7355" opacity="0.4"/>
+          <circle cx="112" cy="54" r="2.5" fill="#8b7355" opacity="0.4"/>
+        </g>`;
+    }
+    if (tier === "bagus") {
+      return `
+        <g class="cond-fx cond-fx-bagus" pointer-events="none">
+          <!-- Kilau cahaya mengilap -->
+          <path d="M58 118 L126 42 L140 42 L72 118 Z" fill="#ffffff" opacity="0.24"/>
+          <!-- Bintang kilau emas & putih -->
+          <path d="M148 34 L151 43 L160 46 L151 49 L148 58 L145 49 L136 46 L145 43 Z" fill="#fde047" stroke="#b47514" stroke-width="1.2"/>
+          <path d="M52 46 L54 52 L60 54 L54 56 L52 62 L50 56 L44 54 L50 52 Z" fill="#fffbeb" stroke="#d4942a" stroke-width="1"/>
+          <path d="M156 104 L158 109 L163 111 L158 113 L156 118 L154 113 L149 111 L154 109 Z" fill="#fde047" stroke="#b47514" stroke-width="1"/>
+        </g>`;
+    }
+    return "";
+  }
+
+  function itemIllustration(template, kondisi = null) {
     const D = window.Loak.DATA;
+    const tier = kondisiTier(kondisi);
+    const tierCls = tier !== "normal" ? ` cond-${tier}` : "";
+    const overlay = conditionOverlaySvg(kondisi);
     const imgUrl = D.ITEM_IMAGES?.[template.id];
     if (imgUrl) {
-      return `<img src="${imgUrl}" alt="${template.nama}" class="inspect-img" draggable="false" />`;
+      return `<div class="inspect-img-wrap${tierCls}">
+        <img src="${imgUrl}" alt="${template.nama}" class="inspect-img" draggable="false" />
+        ${overlay ? `<svg viewBox="0 0 200 160" class="inspect-cond-overlay" aria-hidden="true">${overlay}</svg>` : ""}
+      </div>`;
     }
-    return `<svg viewBox="0 0 200 160" class="inspect-svg" aria-hidden="true">
+    return `<svg viewBox="0 0 200 160" class="inspect-svg${tierCls}" aria-hidden="true">
       <rect width="200" height="160" fill="#f5ebd6"/>
       ${getShape(template)}
+      ${overlay}
     </svg>`;
   }
 
-  function itemTransparentSvg(template, cls = "bench-item-svg") {
-    return `<svg viewBox="0 0 200 160" class="${cls}" aria-hidden="true">${getShape(template)}</svg>`;
+  function itemTransparentSvg(template, cls = "bench-item-svg", kondisi = null) {
+    const tier = kondisiTier(kondisi);
+    const tierCls = tier !== "normal" ? ` cond-${tier}` : "";
+    return `<svg viewBox="0 0 200 160" class="${cls}${tierCls}" aria-hidden="true">
+      ${getShape(template)}
+      ${conditionOverlaySvg(kondisi)}
+    </svg>`;
   }
 
   // Cache Image transparan (tanpa kotak latar) untuk digambar langsung di atas meja Etalase kanvas 2.5D
@@ -346,5 +409,5 @@ window.Loak.Art = (() => {
       <path d="M180,118 L182,123 L187,125 L182,127 L180,132 L178,127 L173,125 L178,123 Z" fill="#fffbeb" stroke="#d4942a" stroke-width="1"/>
     </svg>`;
 
-  return { TOOL_SVG, UPGRADE_SVG, MYSTERY_BOX_SVG, itemIllustration, itemTransparentSvg, getCanvasItemImage, npcPortrait };
+  return { TOOL_SVG, UPGRADE_SVG, MYSTERY_BOX_SVG, kondisiTier, itemIllustration, itemTransparentSvg, getCanvasItemImage, npcPortrait };
 })();
