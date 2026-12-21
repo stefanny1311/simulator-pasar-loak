@@ -259,10 +259,13 @@ window.Loak.Engine = (() => {
     };
   }
 
-  // --- Sistem Mata Uang Premium "Diamond" ---
+  // --- Sistem Mata Uang Premium "Diamond" (Tersimpan di Supabase `profiles.diamond`) ---
   function ensureDiamond(state) {
-    if (typeof state.diamond !== "number" || !Number.isFinite(state.diamond) || state.diamond < 0) {
-      state.diamond = C.DIAMOND_AWAL ?? 10;
+    const authedProf = window.Loak?.DB?.isAuthenticated?.() ? window.Loak.DB.getProfile?.() : null;
+    if (authedProf && typeof authedProf.diamond === "number") {
+      state.diamond = Math.max(0, Math.floor(authedProf.diamond));
+    } else if (typeof state.diamond !== "number" || !Number.isFinite(state.diamond) || state.diamond < 0) {
+      state.diamond = C.DIAMOND_AWAL ?? 0;
     } else {
       state.diamond = Math.floor(state.diamond);
     }
@@ -275,80 +278,74 @@ window.Loak.Engine = (() => {
     return state;
   }
 
+  function syncDiamondFromServer(state, newBalance, keterangan = "") {
+    const next = Math.max(0, Math.floor(Number(newBalance) || 0));
+    const prev = Math.max(0, Math.floor(Number(state.diamond) || 0));
+    const delta = next - prev;
+    state.diamond = next;
+    if (delta > 0 && keterangan) {
+      tambahLog(state, `💎 +${delta} Diamond (${keterangan}).`);
+      saveGame(state, activeSlot, { immediate: true });
+    }
+    return { ok: true, diamond: next, delta };
+  }
+
   function tambahDiamond(state, jumlah, keterangan = "") {
     ensureDiamond(state);
     const n = Math.max(0, Math.floor(Number(jumlah) || 0));
     if (n <= 0) return { ok: false, pesan: "Jumlah Diamond tidak valid." };
-    state.diamond += n;
-    if (keterangan) tambahLog(state, `💎 +${n} Diamond (${keterangan}).`);
-    saveGame(state, activeSlot, { immediate: true });
-    return { ok: true, diamond: state.diamond, pesan: `💎 +${n} Diamond ditambahkan! Saldo sekarang: ${state.diamond} Diamond.` };
+    return syncDiamondFromServer(state, state.diamond + n, keterangan);
   }
 
-  function redeemKode(state, rawKode, usernameOverride = null) {
+  async function redeemKode(state, rawKode) {
     ensureDiamond(state);
-    const kode = String(rawKode || "").trim().toUpperCase();
-    if (!kode) return { ok: false, pesan: "Masukkan kode redeem terlebih dahulu." };
-
-    const info = (D.KODE_REDEEM || {})[kode];
-    if (!info) return { ok: false, pesan: `Kode "${kode}" tidak valid atau sudah kedaluwarsa.` };
-
-    // Validasi khusus akun tertentu (jika diset pada definisi kode)
-    if (info.onlyUser) {
-      const dbUser = usernameOverride !== null
-        ? usernameOverride
-        : (window.Loak?.DB?.isAuthenticated?.() ? window.Loak.DB.getUser()?.username : "");
-      const curUser = String(dbUser || "").trim().toLowerCase();
-      if (!curUser || curUser !== String(info.onlyUser).trim().toLowerCase()) {
-        return {
-          ok: false,
-          pesan: `Kode "${kode}" hanya berlaku untuk akun @${info.onlyUser}. Pastikan kamu sudah login ke akun tersebut.`,
-        };
-      }
+    const db = getDB();
+    if (!db) {
+      return {
+        ok: false,
+        needLogin: true,
+        pesan: "Silakan Login atau Daftar akun terlebih dahulu agar Diamond dari kode redeem tersimpan di akun Anda.",
+      };
     }
 
-    // Validasi 1x pakai per save data
-    if (state.kodeTerpakai.includes(kode)) {
-      return { ok: false, pesan: `Kode "${kode}" sudah pernah digunakan pada save ini.` };
-    }
+    const res = await db.redeemDiamondCode(rawKode);
+    if (!res.ok) return res;
 
-    // Validasi tambahan 1x pakai lintas slot pada browser yang sama (jika oneTimePerAccount)
-    const onceKey = info.oneTimePerAccount ? `loak_redeem_once_${kode}` : null;
-    if (onceKey) {
-      try {
-        if (localStorage.getItem(onceKey) === "1") {
-          return { ok: false, pesan: `Kode "${kode}" sudah pernah diklaim sebelumnya.` };
-        }
-      } catch (_) {}
+    if (res.kode && !state.kodeTerpakai.includes(res.kode)) {
+      state.kodeTerpakai.push(res.kode);
     }
-
-    state.kodeTerpakai.push(kode);
-    if (onceKey) {
-      try { localStorage.setItem(onceKey, "1"); } catch (_) {}
-    }
-    state.diamond += info.diamond;
-    tambahLog(state, `🎁 Redeem kode ${kode}: +${info.diamond} Diamond.`);
-    saveGame(state, activeSlot, { immediate: true });
-    return {
-      ok: true,
-      kode,
-      diamondGain: info.diamond,
-      pesan: `✅ Berhasil! Kode ${kode} ditukar dengan +${info.diamond} Diamond (${info.label}).`,
-    };
+    state.diamond = res.diamond;
+    tambahLog(state, `🎁 Redeem kode ${res.kode}: +${res.diamondGain} Diamond.`);
+    await saveGame(state, activeSlot, { immediate: true });
+    return res;
   }
 
-  function tontonIklanDiamond(state) {
+  async function tontonIklanDiamond(state) {
     ensureDiamond(state);
+    const db = getDB();
+    if (!db) {
+      return {
+        ok: false,
+        needLogin: true,
+        pesan: "Silakan Login atau Daftar akun terlebih dahulu agar bonus Diamond iklan tersimpan di akun Supabase Anda.",
+      };
+    }
+
     const target = Math.max(1, Number(C.IKLAN_PER_DIAMOND) || 5);
     state.iklanDiamondCount += 1;
     let dapatDiamond = false;
     if (state.iklanDiamondCount >= target) {
+      const adj = await db.adjustDiamond(1, "bonus_5_iklan");
+      if (!adj.ok) {
+        state.iklanDiamondCount = target - 1;
+        return { ok: false, pesan: adj.pesan || "Gagal menambahkan Diamond iklan ke server." };
+      }
       state.iklanDiamondCount -= target;
-      state.diamond += 1;
+      state.diamond = adj.diamond;
       dapatDiamond = true;
       tambahLog(state, `📺 Bonus menonton ${target} iklan: +1 Diamond.`);
     }
-    saveGame(state, activeSlot, { immediate: true });
+    await saveGame(state, activeSlot, { immediate: true });
     return {
       ok: true,
       dapatDiamond,
@@ -361,69 +358,91 @@ window.Loak.Engine = (() => {
     };
   }
 
-  function tukarDiamond(state, itemId, targetItemUid = null) {
+  async function tukarDiamond(state, itemId, targetItemUid = null) {
     ensureDiamond(state);
+    const db = getDB();
+    if (!db) {
+      return {
+        ok: false,
+        needLogin: true,
+        pesan: "Silakan Login terlebih dahulu untuk menukar Diamond.",
+      };
+    }
+
     const item = (D.TUKAR_DIAMOND || []).find((x) => x.id === itemId);
     if (!item) return { ok: false, pesan: "Item penukaran tidak ditemukan." };
     if (state.diamond < item.biaya) {
       return { ok: false, pesan: `Diamond tidak cukup! Butuh ${item.biaya} Diamond (saldo kamu: ${state.diamond}).` };
     }
 
+    // Validasi prasyarat sebelum memotong saldo Diamond di Supabase
+    let restoTarget = null;
     if (itemId === "isi_energi") {
       const maks = energiMaks(state);
       if (state.energi >= maks) {
         return { ok: false, pesan: `Energi kamu sudah penuh (${state.energi}/${maks})!` };
       }
-      state.diamond -= item.biaya;
+    } else if (itemId === "percepat_restorasi") {
+      restoTarget = targetItemUid ? state.stok.find((i) => i.uid === targetItemUid) : null;
+      if (!restoTarget || restoTarget.kondisi >= 100) {
+        restoTarget = state.stok.find((i) => i.kondisi < 100);
+      }
+      if (!restoTarget) {
+        return { ok: false, pesan: "Tidak ada barang di stok gudang yang perlu direstorasi (kondisi < 100%)." };
+      }
+    } else if (itemId === "refresh_pasar") {
+      if (!D.SUMBER.pasar_subuh) return { ok: false, pesan: "Data Pasar Subuh tidak ditemukan." };
+    } else if (itemId !== "modal_cepat") {
+      return { ok: false, pesan: "Aksi penukaran tidak didukung." };
+    }
+
+    // Potong saldo Diamond secara atomik di Supabase `profiles.diamond`
+    const adj = await db.adjustDiamond(-item.biaya, `tukar_${itemId}`);
+    if (!adj.ok) {
+      return { ok: false, pesan: adj.pesan || "Gagal memotong saldo Diamond di Supabase." };
+    }
+    state.diamond = adj.diamond;
+
+    if (itemId === "isi_energi") {
+      const maks = energiMaks(state);
       state.energi = maks;
       tambahLog(state, `💎 Menukar ${item.biaya} Diamond: Energi penuh (${maks}/${maks}).`);
-      saveGame(state, activeSlot, { immediate: true });
+      await saveGame(state, activeSlot, { immediate: true });
       return { ok: true, pesan: `⚡ Energi langsung terisi penuh (${maks}/${maks})! (-${item.biaya} Diamond)` };
     }
 
-    if (itemId === "percepat_restorasi") {
-      let target = targetItemUid ? state.stok.find((i) => i.uid === targetItemUid) : null;
-      if (!target || target.kondisi >= 100) {
-        target = state.stok.find((i) => i.kondisi < 100);
-      }
-      if (!target) {
-        return { ok: false, pesan: "Tidak ada barang di stok gudang yang perlu direstorasi (kondisi < 100%)." };
-      }
-      const nama = D.TEMPLATE_MAP[target.templateId]?.nama || "Barang";
-      state.diamond -= item.biaya;
-      if (typeof target.kondisiAwal !== "number") target.kondisiAwal = target.kondisi;
-      target.kondisi = 100;
+    if (itemId === "percepat_restorasi" && restoTarget) {
+      const nama = D.TEMPLATE_MAP[restoTarget.templateId]?.nama || "Barang";
+      if (typeof restoTarget.kondisiAwal !== "number") restoTarget.kondisiAwal = restoTarget.kondisi;
+      restoTarget.kondisi = 100;
       state.skill.restorasi = Math.min(100, +(state.skill.restorasi + 0.5).toFixed(1));
       state.totalRestorasi = (Number(state.totalRestorasi) || 0) + 1;
       catatProgresMisi(state, "restorasiBerhasil", 1);
       tambahLog(state, `💎 Menukar ${item.biaya} Diamond: Restorasi instan ${nama} ke 100%.`);
-      saveGame(state, activeSlot, { immediate: true });
+      await saveGame(state, activeSlot, { immediate: true });
       return {
         ok: true,
-        itemUid: target.uid,
+        itemUid: restoTarget.uid,
         pesan: `🛠️ Restorasi instan selesai! ${nama} kini 100% sempurna. (-${item.biaya} Diamond)`,
       };
     }
 
     if (itemId === "modal_cepat") {
       const bonus = 250000;
-      state.diamond -= item.biaya;
       state.uang += bonus;
       state.ringkasanHari.pemasukan = (state.ringkasanHari.pemasukan || 0) + bonus;
       tambahLog(state, `💎 Menukar ${item.biaya} Diamond: Uang Modal Cepat +${formatRp(bonus)}.`);
-      saveGame(state, activeSlot, { immediate: true });
+      await saveGame(state, activeSlot, { immediate: true });
       return { ok: true, pesan: `💰 Uang Modal Cepat masuk +${formatRp(bonus)}! (-${item.biaya} Diamond)` };
     }
 
     if (itemId === "refresh_pasar") {
       const sumber = D.SUMBER.pasar_subuh;
-      if (!sumber) return { ok: false, pesan: "Data Pasar Subuh tidak ditemukan." };
-      state.diamond -= item.biaya;
       const sudahDipilih = new Set();
       state.pasar.sumberAktif = "pasar_subuh";
       state.pasar.daftarTemuan = Array.from({ length: sumber.jumlahBarang }, () => generateItem(state, sumber, sudahDipilih));
       tambahLog(state, `💎 Menukar ${item.biaya} Diamond: Stok Pasar Subuh di-refresh!`);
-      saveGame(state, activeSlot, { immediate: true });
+      await saveGame(state, activeSlot, { immediate: true });
       return {
         ok: true,
         bukaPasar: true,
@@ -1971,10 +1990,8 @@ window.Loak.Engine = (() => {
     return { ok: true, pesan: catatan.join(" "), sanksiPenagih };
   }
 
-  // --- 9. Save / Load (3 Slot: LocalStorage per Akun & Mode Tamu) ---
+  // --- 9. Save / Load (Cloud Database Supabase — Tanpa Penyimpanan Akun/Data di localStorage) ---
   const MAX_SLOTS = 3;
-  const LAST_SLOT_KEY = `${C.SAVE_KEY}_last_slot`;
-  const slotKey = (slot) => `${C.SAVE_KEY}_slot_${slot}`;
   let activeSlot = 1;
 
   const getDB = () => (window.Loak?.DB?.isAuthenticated?.() ? window.Loak.DB : null);
@@ -2003,10 +2020,6 @@ window.Loak.Engine = (() => {
     return parsed;
   }
 
-  function migrateLegacySave() {
-    // Dibiarkan kosong agar setiap pengguna baru selalu mulai dengan 3 slot benar-benar kosong
-  }
-
   function getActiveSlot() {
     return activeSlot;
   }
@@ -2016,40 +2029,12 @@ window.Loak.Engine = (() => {
     return activeSlot;
   }
 
-  function readSlotRaw(slot) {
-    try {
-      const raw = localStorage.getItem(slotKey(slot));
-      if (!raw) return null;
-      return normalizeState(JSON.parse(raw));
-    } catch (_) {
-      return null;
-    }
+  function readSlotRaw() {
+    return null;
   }
 
   function getLocalSlotList() {
-    migrateLegacySave();
-    const list = [];
-    for (let i = 1; i <= MAX_SLOTS; i++) {
-      const data = readSlotRaw(i);
-      list.push(
-        data
-          ? {
-              slot: i,
-              empty: false,
-              summary: {
-                hari: data.hari,
-                waktuMenit: data.waktuMenit,
-                uang: data.uang,
-                utang: data.utang,
-                reputasi: data.reputasi,
-                katalogCount: Object.keys(data.katalog || {}).length,
-                savedAt: data.savedAt || 0,
-              },
-            }
-          : { slot: i, empty: true, summary: null }
-      );
-    }
-    return list;
+    return [1, 2, 3].map((slot) => ({ slot, empty: true, summary: null }));
   }
 
   function getSlotList() {
@@ -2061,14 +2046,6 @@ window.Loak.Engine = (() => {
   function getLastSlot() {
     const db = getDB();
     if (db) return db.getLastSlot();
-    migrateLegacySave();
-    try {
-      const last = Number(localStorage.getItem(LAST_SLOT_KEY));
-      if (last >= 1 && last <= MAX_SLOTS && readSlotRaw(last)) return last;
-    } catch (_) {}
-    for (let i = 1; i <= MAX_SLOTS; i++) {
-      if (readSlotRaw(i)) return i;
-    }
     return null;
   }
 
@@ -2079,29 +2056,23 @@ window.Loak.Engine = (() => {
     if (db) {
       return db.queueSaveSlot(target, state, opts);
     }
-    try {
-      state.savedAt = Date.now();
-      localStorage.setItem(slotKey(target), JSON.stringify(state));
-      localStorage.setItem(LAST_SLOT_KEY, String(target));
-    } catch (_) {}
-    return Promise.resolve({ ok: true, local: true });
+    // Tidak menyimpan data perusahaan/pemain ke localStorage saat belum login
+    return Promise.resolve({ ok: false, guest: true });
   }
 
-  function loadSlot(slot) {
-    migrateLegacySave();
-    const target = clamp(Math.round(Number(slot) || 1), 1, MAX_SLOTS);
-    const data = readSlotRaw(target);
-    if (!data) return null;
-    activeSlot = target;
-    try { localStorage.setItem(LAST_SLOT_KEY, String(target)); } catch (_) {}
-    return data;
+  function loadSlot() {
+    return null;
   }
 
   function startNewInSlot(slot) {
     const target = clamp(Math.round(Number(slot) || 1), 1, MAX_SLOTS);
     activeSlot = target;
     const fresh = createInitialState();
-    saveGame(fresh, target, { immediate: true });
+    const db = getDB();
+    if (db) {
+      fresh.diamond = db.getProfile()?.diamond ?? 0;
+      db.queueSaveSlot(target, fresh, { immediate: true });
+    }
     return fresh;
   }
 
@@ -2111,18 +2082,10 @@ window.Loak.Engine = (() => {
     if (db) {
       return db.deleteSlot(target);
     }
-    try {
-      localStorage.removeItem(slotKey(target));
-      const next = getLastSlot();
-      if (next) localStorage.setItem(LAST_SLOT_KEY, String(next));
-      else localStorage.removeItem(LAST_SLOT_KEY);
-    } catch (_) {}
-    return Promise.resolve({ ok: true, local: true });
+    return Promise.resolve({ ok: false, guest: true });
   }
 
   function loadGame() {
-    const last = getLastSlot();
-    if (last && !getDB()) return loadSlot(last) || createInitialState();
     return createInitialState();
   }
 
@@ -2230,7 +2193,7 @@ window.Loak.Engine = (() => {
     cekLore, pilihLore,
     sisaHariJatuhTempo, bayarUtang, pinjamDarurat, hargaUpgrade, beliUpgrade, updateTren, lanjutHari,
     mingguKe, getDaftarMisi, klaimMisi,
-    ensureDiamond, tambahDiamond, redeemKode, tontonIklanDiamond, tukarDiamond,
+    ensureDiamond, syncDiamondFromServer, tambahDiamond, redeemKode, tontonIklanDiamond, tukarDiamond,
     ensureAchievements, cekAchievements, getDaftarAchievements, klaimAchievement,
     berikanBonusUpdate,
     MAX_SLOTS, normalizeState, getActiveSlot, setActiveSlot,

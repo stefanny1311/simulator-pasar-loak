@@ -1,39 +1,60 @@
 /**
  * SIMULATOR PASAR LOAK — SAWERIA WEBHOOK (api/saweria-webhook.js)
  * ------------------------------------------------------------------
- * Menerima HTTP POST dari menu Integration -> Webhook di Saweria.
+ * Menerima HTTP POST dari menu Integration -> Webhook di Saweria, lalu
+ * langsung menambahkan Diamond ke tabel `profiles` di Supabase berdasarkan
+ * `player_id` (format `PL-XXXXXX`) menggunakan `SUPABASE_SERVICE_ROLE_KEY`.
  *
- * Konversi nominal (amount_raw) ke Diamond (Kurs dasar: 3 Diamond = Rp100):
- *   - >= Rp20.000 -> +700 Diamond (600 + 100 Bonus — Paket Juragan Antik) + kelebihan Rp100 = 3 Diamond
- *   - >= Rp10.000 -> +345 Diamond (300 + 45 Bonus — Paket Paling Laris) + kelebihan Rp100 = 3 Diamond
- *   - Nominal bebas lainnya -> Math.floor(nominal / 100) * 3 (Rp5.000 -> +150 Diamond)
- *   - <  Rp100 -> diabaikan
+ * Paket Nominal Resmi:
+ *   - Rp5.000  = 50 Diamond
+ *   - Rp10.000 = 170 Diamond (100 + 70 Bonus)
+ *   - Rp20.000 = 400 Diamond (200 + 200 Bonus)
+ *   - Kelebihan nominal kelipatan Rp100 tetap dikonversi proporsional (Rp100 = 1 DM).
  *
- * Ekstraksi ID Pemain dari field `message`: regex `PL-[A-Z0-9]{6}` (case-insensitive).
- *
- * Env Vars (pilih salah satu penyimpanan persisten):
- *   A. Upstash Redis / Vercel KV:
- *      - UPSTASH_REDIS_REST_URL & UPSTASH_REDIS_REST_TOKEN
- *      - (atau KV_REST_API_URL & KV_REST_API_TOKEN)
- *   B. PostgreSQL / Supabase / Neon:
- *      - DATABASE_URL (atau POSTGRES_URL / SUPABASE_DB_URL)
- *   Opsional:
- *      - SAWERIA_WEBHOOK_SECRET (jika ingin membatasi akses via query `?secret=...`)
+ * Env Vars Wajib di Vercel Dashboard:
+ *   - SUPABASE_URL
+ *   - SUPABASE_SERVICE_ROLE_KEY
+ *   - SAWERIA_WEBHOOK_SECRET (opsional, untuk validasi `?secret=...`)
  */
 
-const { addPendingDiamond } = require("./_diamond-store");
+const { creditSaweriaDiamond } = require("./_diamond-store");
+
+let emitMetric = () => {};
+try {
+  const vf = require("@vercel/functions");
+  if (typeof vf.metric === "function") emitMetric = vf.metric;
+} catch (_) {}
 
 const PLAYER_ID_REGEX = /PL-[A-Z0-9]{6}/i;
 
 function convertRupiahToDiamond(amountRaw) {
-  const n = Math.floor(Number(amountRaw) || 0);
-  if (n < 100) return 0;
-  if (n >= 20000) return 700 + Math.floor((n - 20000) / 100) * 3;
-  if (n >= 10000) return 345 + Math.floor((n - 10000) / 100) * 3;
-  return Math.floor(n / 100) * 3; // Rp5.000 -> 150 Diamond
+  let rem = Math.floor(Number(amountRaw) || 0);
+  if (rem < 100) return 0;
+
+  let total = 0;
+  if (rem >= 20000) {
+    const count20 = Math.floor(rem / 20000);
+    total += count20 * 400;
+    rem = rem % 20000;
+  }
+  if (rem >= 10000) {
+    const count10 = Math.floor(rem / 10000);
+    total += count10 * 170;
+    rem = rem % 10000;
+  }
+  if (rem >= 5000) {
+    const count5 = Math.floor(rem / 5000);
+    total += count5 * 50;
+    rem = rem % 5000;
+  }
+  if (rem >= 100) {
+    total += Math.floor(rem / 100);
+  }
+  return total;
 }
 
 module.exports = async (req, res) => {
+  const startedAt = performance.now();
   res.setHeader("Content-Type", "application/json; charset=utf-8");
 
   if (req.method === "OPTIONS") {
@@ -44,11 +65,11 @@ module.exports = async (req, res) => {
     return res.status(405).json({ ok: false, error: "Method not allowed. Gunakan POST." });
   }
 
-  // Opsional: validasi query secret jika SAWERIA_WEBHOOK_SECRET diset di Vercel
   const expectedSecret = (process.env.SAWERIA_WEBHOOK_SECRET || "").trim();
   if (expectedSecret) {
     const provided = String(req.query?.secret || req.headers["x-webhook-secret"] || "").trim();
     if (provided !== expectedSecret) {
+      emitMetric("saweria_webhook.processed", 1, { outcome: "unauthorized" });
       return res.status(401).json({ ok: false, error: "Webhook secret tidak cocok." });
     }
   }
@@ -58,6 +79,7 @@ module.exports = async (req, res) => {
     try {
       body = JSON.parse(body);
     } catch (_) {
+      emitMetric("saweria_webhook.processed", 1, { outcome: "invalid_json" });
       return res.status(400).json({ ok: false, error: "Payload JSON tidak valid." });
     }
   }
@@ -68,9 +90,9 @@ module.exports = async (req, res) => {
   const donatorName = String(body.donator_name || "Anonim");
   const txId = String(body.id || "").trim();
 
-  // Abaikan nominal di bawah Rp100 (tetap balas 200 OK agar Saweria tidak retry terus)
   const diamond = convertRupiahToDiamond(amountRaw);
   if (diamond <= 0) {
+    emitMetric("saweria_webhook.processed", 1, { outcome: "ignored_amount" });
     return res.status(200).json({
       ok: true,
       ignored: true,
@@ -79,9 +101,9 @@ module.exports = async (req, res) => {
     });
   }
 
-  // Ekstrak Player ID dari kolom pesan (contoh: PL-A7K9X2)
   const match = message.match(PLAYER_ID_REGEX);
   if (!match) {
+    emitMetric("saweria_webhook.processed", 1, { outcome: "missing_player_id" });
     return res.status(200).json({
       ok: true,
       ignored: true,
@@ -93,26 +115,36 @@ module.exports = async (req, res) => {
   const playerId = match[0].toUpperCase();
 
   try {
-    const result = await addPendingDiamond(playerId, diamond, {
+    const result = await creditSaweriaDiamond(playerId, diamond, {
       txId,
       amountRaw,
       donatorName,
+      message,
+    });
+
+    emitMetric("saweria_webhook.processed", 1, {
+      outcome: result.duplicate ? "duplicate" : result.profileFound ? "credited" : "queued_pending",
     });
 
     return res.status(200).json({
       ok: true,
       playerId,
       diamond: result.duplicate ? 0 : diamond,
-      duplicate: !!result.duplicate,
-      pending: result.pending ?? null,
+      duplicate: Boolean(result.duplicate),
+      profileFound: Boolean(result.profileFound),
+      balance: result.balance,
       backend: result.backend,
     });
   } catch (err) {
+    emitMetric("saweria_webhook.processed", 1, { outcome: "error" });
+    console.error("[saweria-webhook] Error:", err);
     const status = err?.code === "STORE_NOT_CONFIGURED" ? 503 : 500;
     return res.status(status).json({
       ok: false,
       code: err?.code || "WEBHOOK_STORE_ERROR",
-      error: err?.message || "Gagal menyimpan saldo pending Diamond.",
+      error: err?.message || "Gagal menambahkan Diamond ke Supabase.",
     });
+  } finally {
+    emitMetric("saweria_webhook.duration_ms", performance.now() - startedAt);
   }
 };

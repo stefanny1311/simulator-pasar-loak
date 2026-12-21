@@ -23,11 +23,12 @@
   let activeOverlayKind = null; // "tutorial" | "etalase" | "sumber" | null
   let activeSumberId = null;
   let toastTimer = null;
-  const TUTORIAL_KEY = "simulator_pasar_loak_tutorial_v2";
+  let guestTutorialDone = false;
   const PAD_HIDDEN_KEY = "loak_pad_hidden_v1";
   let padHidden = (() => { try { return localStorage.getItem(PAD_HIDDEN_KEY) === "1"; } catch (_) { return false; } })();
   let questDismissed = false;
   let lastShownMinute = -1;
+  let periodicCloudSaveSec = 0;
   // Anti-spam Panggil Pelanggan: jika klik 3x berturut-turut dalam 6 detik -> jeda 10 detik
   let callSpamTimestamps = [];
   let callCooldownUntil = 0;
@@ -113,7 +114,10 @@
   }
 
   const isLockedOverlay = () =>
-    !!state.statusAkhir || activeOverlayKind === "menu" || activeOverlayKind === "slots-menu" || activeOverlayKind === "auth";
+    !!state.statusAkhir ||
+    activeOverlayKind === "menu" ||
+    activeOverlayKind === "slots-menu" ||
+    (activeOverlayKind === "auth" && !inGameSession);
 
   $("overlay").addEventListener("click", (e) => {
     if (e.target === $("overlay") && !isLockedOverlay()) closeOverlay();
@@ -162,6 +166,13 @@
       if (curMin !== lastShownMinute || baruTutup) {
         lastShownMinute = curMin;
         renderTopBar();
+      }
+      if (DB?.isAuthenticated?.() && inGameSession) {
+        periodicCloudSaveSec += dt;
+        if (periodicCloudSaveSec >= 18) {
+          periodicCloudSaveSec = 0;
+          E.saveGame(state);
+        }
       }
       if (baruTutup) {
         const jamTutup = E.formatJam(E.jamTutupMaks(state));
@@ -279,12 +290,14 @@
     const eSegs = Math.min(10, eMax);
     const eFilled = Math.round((Math.max(0, state.energi) / Math.max(1, eMax)) * eSegs);
 
-    let userInner = `<span class="hud-user-inner" title="Auto-save aktif di browser ini (3 slot)">💾 Auto-Save</span>`;
-    if (DB?.isAuthenticated()) {
+    const isAuthed = Boolean(DB?.isAuthenticated?.());
+    let userInner = `<span class="hud-user-inner is-login-cta" title="Klik untuk Daftar atau Login akun Cloud Supabase">🔑 Daftar / Login</span>`;
+    if (isAuthed) {
       const snap = DB.getSnapshot();
       const cls = snap.syncState === "saving" ? "db-saving" : snap.syncState === "error" ? "db-err" : "db-ok";
-      const ico = snap.syncState === "saving" ? "⏳" : snap.syncState === "error" ? "⚠️" : "💾";
-      userInner = `<span class="hud-user-inner ${cls}" title="Akun @${esc(snap.user.username)} (tersimpan di browser)">👤 @${esc(snap.user.username)} ${ico}</span>`;
+      const ico = snap.syncState === "saving" ? "⏳" : snap.syncState === "error" ? "⚠️" : "☁️";
+      const pidInfo = snap.user.player_id ? ` • ${snap.user.player_id}` : "";
+      userInner = `<span class="hud-user-inner ${cls}" title="Akun Supabase @${esc(snap.user.username)}${esc(pidInfo)} — Klik untuk profil akun">👤 @${esc(snap.user.username)} ${ico}</span>`;
     }
 
     const watchSvg = `<svg class="hud-watch-svg" viewBox="0 0 36 40" aria-hidden="true">
@@ -307,8 +320,15 @@
         <span class="hud-clock-time">${jamTxt} WIB</span>
         <span class="hud-status-pill ${tutup ? "closed" : ""}"><span class="hud-dot"></span> ${tutup ? "TUTUP" : "BUKA"}</span>
       </div>
-      <div class="hud-user-leather">${userInner}</div>
+      <button type="button" class="hud-user-leather hud-user-btn" id="btnHudUser">${userInner}</button>
     `;
+    const hudUserBtn = $("btnHudUser");
+    if (hudUserBtn) {
+      hudUserBtn.onclick = () => {
+        if (DB?.isAuthenticated?.()) openAccountProfileOverlay();
+        else openAuthOverlay("login", { returnTo: inGameSession ? "game" : "menu" });
+      };
+    }
 
     const denda = formatShortRp(D.CONFIG.DENDA_UTANG || D.CONFIG.JUMLAH_CICILAN);
     const sisaHari = E.sisaHariJatuhTempo(state);
@@ -417,12 +437,27 @@
       mmKat.textContent = achReady;
       mmKat.classList.toggle("hidden", achReady <= 0);
     }
+    const accTopBtn = $("btnAccount");
+    if (accTopBtn) {
+      accTopBtn.classList.toggle("is-authed", isAuthed);
+      accTopBtn.classList.toggle("is-guest", !isAuthed);
+      accTopBtn.textContent = isAuthed ? "👤" : "🔑";
+      accTopBtn.title = isAuthed
+        ? `Profil Akun Cloud @${DB.getUser().username} (${DB.getPlayerId() || ""})`
+        : "Daftar / Login Akun Cloud Supabase";
+    }
     const mmUser = $("mobileMenuUser");
     if (mmUser) {
       const slotNum = E.getActiveSlot();
-      mmUser.textContent = DB?.isAuthenticated?.()
-        ? `👤 @${DB.getUser().username} • Slot ${slotNum}`
-        : `💾 Auto-Save • Slot ${slotNum}`;
+      mmUser.textContent = isAuthed
+        ? `☁️ @${DB.getUser().username} (${DB.getPlayerId() || "-"}) • Slot ${slotNum}`
+        : `☁️ Belum Login • Mode Tamu`;
+    }
+    const mmAccLbl = $("mmAccountLbl");
+    if (mmAccLbl) {
+      mmAccLbl.textContent = isAuthed
+        ? `Profil Akun (@${DB.getUser().username})`
+        : "Daftar / Login Akun";
     }
   }
 
@@ -811,7 +846,7 @@
       if (DB?.isAuthenticated()) {
         DB.markTutorialDone();
       } else {
-        try { localStorage.setItem(TUTORIAL_KEY, "1"); } catch (_) {}
+        guestTutorialDone = true;
       }
       closeOverlay();
       showToast("Ikuti kotak 🎯 Langkah di atas untuk memulai!");
@@ -1285,7 +1320,7 @@
       $("btnBeliPas").onclick = () => {
         const res = E.selesaikanBeli(state, item, sesi.hargaSekarang, sumberId);
         showToast(res.pesan);
-        E.saveGame(state);
+        E.saveGame(state, E.getActiveSlot(), { immediate: Boolean(res.ok) });
         render();
         if (res.ok) {
           activeSesiTawar = null;
@@ -2117,7 +2152,7 @@
     $("btnCloseOverlay").onclick = openEtalaseOverlay;
     const handleAfter = (res) => {
       showToast(res.pesan);
-      E.saveGame(state);
+      E.saveGame(state, E.getActiveSlot(), { immediate: res.status === "terjual" });
       render();
       if (res.status === "terjual" || res.status === "pergi" || res.status === "tolak") {
         openEtalaseOverlay();
@@ -2309,7 +2344,7 @@
       $("btnBayarUtang").onclick = () => {
         const res = E.bayarUtang(state, $("inputCicil").value);
         showToast(res.pesan);
-        E.saveGame(state);
+        E.saveGame(state, E.getActiveSlot(), { immediate: Boolean(res.ok) });
         render();
         if (res.tampilPopupLunas) openUtangLunasOverlay();
         else openKasirOverlay();
@@ -2319,7 +2354,7 @@
       $("btnPinjamDarurat").onclick = () => {
         const res = E.pinjamDarurat(state);
         showToast(res.pesan);
-        E.saveGame(state);
+        E.saveGame(state, E.getActiveSlot(), { immediate: Boolean(res.ok) });
         render();
         openKasirOverlay();
       };
@@ -2328,7 +2363,7 @@
       b.onclick = () => {
         const res = E.beliUpgrade(state, b.dataset.up);
         showToast(res.pesan);
-        E.saveGame(state);
+        E.saveGame(state, E.getActiveSlot(), { immediate: Boolean(res.ok) });
         render();
         openKasirOverlay();
       };
@@ -2539,7 +2574,7 @@
     };
   }
 
-  // --- 6. Akun Pemain (localStorage), Menu Utama & 3 Slot Save ---
+  // --- 6. Akun Pemain (Supabase Auth + PostgreSQL), Menu Utama & 3 Slot Cloud ---
   function formatSavedAt(ts) {
     if (!ts) return "";
     const d = new Date(ts);
@@ -2549,6 +2584,7 @@
 
   function enterGame(newState, { isNew = false, slotNum = E.getActiveSlot() } = {}) {
     state = newState;
+    E.ensureDiamond(state);
     lastShownMinute = -1;
     questDismissed = false;
     achUnlockGuard = false;
@@ -2556,7 +2592,6 @@
     world.resetPosition();
     world.spawnAmbientWalkers();
     closeOverlay();
-    // Jika game baru dimulai di build saat ini, catat versi tanpa bonus ganda
     if (isNew && CURRENT_SESSION_VERSION) {
       state.lastRewardedVersion = CURRENT_SESSION_VERSION;
       E.saveGame(state, slotNum, { immediate: true });
@@ -2564,95 +2599,264 @@
       tryGrantUpdateBonus();
     }
     render();
-    showToast(isNew ? `Memulai permainan baru di Slot ${slotNum}!` : `Slot ${slotNum} dimuat (Hari #${state.hari}).`);
+    showToast(isNew ? `Memulai permainan baru di Slot ${slotNum}!` : `Slot ${slotNum} dimuat dari Supabase (Hari #${state.hari}).`);
     if (isNew) {
-      const sudahTut = DB?.isAuthenticated()
-        ? !!DB.getUser()?.tutorial_done
-        : (() => { try { return !!localStorage.getItem(TUTORIAL_KEY); } catch (_) { return false; } })();
+      const sudahTut = DB?.isAuthenticated() ? !!DB.getUser()?.tutorial_done : guestTutorialDone;
       if (!sudahTut) openTutorialOverlay(0);
     }
   }
 
-  function openAuthOverlay(tab = "login") {
-    const isReg = tab === "register";
+  function openAccountProfileOverlay() {
+    if (!DB.isAuthenticated()) {
+      openAuthOverlay("login", { returnTo: inGameSession ? "game" : "menu" });
+      return;
+    }
+    const snap = DB.getSnapshot();
+    const user = snap.user;
+    const pid = user?.player_id || "-";
+    const syncLabel =
+      snap.syncState === "saving"
+        ? "⏳ Menyimpan ke Supabase..."
+        : snap.syncState === "error"
+        ? "⚠️ Gagal sinkronisasi terakhir"
+        : "☁️ Tersimpan di Cloud Supabase";
 
     showOverlay(`
-      <div class="comic-card menu-card">
-        <div class="comic-head centered">
-          <span class="sub-title">AKUN PEMAIN</span>
-          <h2>🏺 SIMULATOR PASAR LOAK</h2>
+      <div class="comic-card auth-wood-modal">
+        <div class="auth-wood-head">
+          <div>
+            <h2 class="auth-wood-title">👤 PROFIL AKUN SUPABASE</h2>
+            <div class="auth-wood-sub">Data Akun, Toko &amp; Diamond Tersimpan Online</div>
+          </div>
+          <button type="button" class="misi-close-btn" id="btnCloseOverlay">✕ Tutup</button>
         </div>
         <div class="comic-body">
-          <div class="db-banner">💾 <b>Penyimpanan Browser (localStorage):</b> Daftar atau masuk agar progres game tersimpan otomatis di akunmu (3 slot).</div>
+          <div class="acc-profile-box">
+            <div class="acc-profile-row">
+              <span class="muted">Username</span>
+              <b>@${esc(user.username)}</b>
+            </div>
+            <div class="acc-profile-row">
+              <span class="muted">Email</span>
+              <b>${esc(user.email || "-")}</b>
+            </div>
+            <div class="acc-profile-row">
+              <span class="muted">Player ID (Saweria)</span>
+              <span style="display:inline-flex;align-items:center;gap:6px">
+                <code class="dm-pid-code" style="padding:3px 8px;font-size:0.86rem">${esc(pid)}</code>
+                <button type="button" class="dm-btn-copy" id="btnAccCopyPid" style="padding:4px 9px;font-size:0.74rem">📋 Salin</button>
+              </span>
+            </div>
+            <div class="acc-profile-row">
+              <span class="muted">Saldo Diamond</span>
+              <b style="color:#0369a1">💎 ${(user.diamond ?? 0).toLocaleString("id-ID")} DM</b>
+            </div>
+            <div class="acc-profile-row">
+              <span class="muted">Progres Aktif</span>
+              <b>Hari #${state.hari} • ${E.formatRp(state.uang)}</b>
+            </div>
+            <div class="acc-profile-row">
+              <span class="muted">Status Cloud</span>
+              <b style="color:var(--ok)">${syncLabel}</b>
+            </div>
+          </div>
+
+          <div class="choice-stack">
+            <button type="button" class="choice-btn primary" id="btnAccGoDiamond">💎 Buka Toko Diamond</button>
+            <button type="button" class="choice-btn" id="btnAccSyncNow">☁️ Simpan &amp; Sinkronkan Sekarang</button>
+            <button type="button" class="choice-btn" id="btnAccSlots">💾 Kelola Save Slot Cloud (3 Slot)</button>
+            <button type="button" class="choice-btn danger" id="btnAccLogout">🚪 Keluar Akun (Logout)</button>
+          </div>
+        </div>
+      </div>`, "account");
+
+    $("btnCloseOverlay").onclick = () => (inGameSession ? closeOverlay() : openMainMenuOverlay());
+    $("btnAccCopyPid").onclick = () => copyPlayerId({ silent: false });
+    $("btnAccGoDiamond").onclick = () => openDiamondOverlay("topup");
+    $("btnAccSyncNow").onclick = async () => {
+      const btn = $("btnAccSyncNow");
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = "⏳ Menyinkronkan ke Supabase...";
+      }
+      await E.saveGame(state, E.getActiveSlot(), { immediate: true });
+      await cekDiamondSaweria({ manual: false });
+      await DB.refreshProfileBalance();
+      E.ensureDiamond(state);
+      renderTopBar();
+      showToast("☁️ Data akun & Diamond berhasil disinkronkan dengan Supabase!");
+      openAccountProfileOverlay();
+    };
+    $("btnAccSlots").onclick = async () => {
+      await E.saveGame(state, E.getActiveSlot(), { immediate: true });
+      openSlotsOverlay({ mode: inGameSession ? "save" : "load", fromMenu: !inGameSession });
+    };
+    $("btnAccLogout").onclick = async () => {
+      await DB.logout();
+      state = E.createInitialState();
+      E.setActiveSlot(1);
+      inGameSession = false;
+      lastShownMinute = -1;
+      questDismissed = false;
+      renderTopBar();
+      showToast("Berhasil keluar dari akun.");
+      openMainMenuOverlay();
+    };
+  }
+
+  function openAuthOverlay(tab = "login", { returnTo = null, feedback = null } = {}) {
+    const isReg = tab === "register";
+    const snap = DB.getSnapshot();
+    const backTarget = returnTo || (inGameSession ? "game" : "menu");
+    const hasGuestProg = (inGameSession || DB.isMeaningfulState?.(state)) && !DB.isAuthenticated();
+
+    const statusBanner = !snap.configReady
+      ? `<div class="db-banner offline">⚠️ <b>Konfigurasi Supabase:</b> ${esc(snap.dbMessage)}</div>`
+      : hasGuestProg
+      ? `<div class="db-banner">☁️ <b>Sinkronisasi Otomatis:</b> Progres yang sedang kamu mainkan di browser ini akan otomatis dipindahkan ke database Supabase setelah ${isReg ? "mendaftar" : "masuk"}!</div>`
+      : `<div class="db-banner">☁️ <b>Cloud Database Supabase:</b> Seluruh akun, progres toko, dan saldo Diamond disimpan aman secara online lintas perangkat.</div>`;
+
+    const backBtnLabel =
+      backTarget === "diamond"
+        ? "← Kembali ke Toko Diamond"
+        : backTarget === "game"
+        ? "← Kembali ke Permainan"
+        : "← Kembali ke Menu Utama";
+
+    showOverlay(`
+      <div class="comic-card auth-wood-modal">
+        <div class="auth-wood-head">
+          <div>
+            <h2 class="auth-wood-title">${isReg ? "✨ DAFTAR AKUN BARU" : "🔑 MASUK AKUN PEMAIN"}</h2>
+            <div class="auth-wood-sub">Simulator Pasar Loak • Supabase Cloud Auth</div>
+          </div>
+          ${inGameSession || backTarget === "diamond" ? `<button type="button" class="misi-close-btn" id="btnAuthCloseTop">✕ Tutup</button>` : ""}
+        </div>
+        <div class="comic-body">
+          ${statusBanner}
           <div class="auth-tabs">
             <button type="button" class="auth-tab ${!isReg ? "active" : ""}" id="tabLogin">🔑 Masuk Akun</button>
             <button type="button" class="auth-tab ${isReg ? "active" : ""}" id="tabRegister">✨ Daftar Baru</button>
           </div>
 
+          ${feedback ? `<div class="dm-feedback ${feedback.ok ? "ok" : "err"}" style="margin-bottom:10px">${esc(feedback.text)}</div>` : `<div id="authInlineMsg" class="dm-feedback err" style="display:none;margin-bottom:10px"></div>`}
+
           <form class="auth-form" id="authForm">
-            <div class="auth-field">
-              <label for="inpUser">Username</label>
-              <input class="auth-input" id="inpUser" type="text" maxlength="30" placeholder="contoh: budi_antik" autocomplete="username" required />
-            </div>
             ${
               isReg
                 ? `<div class="auth-field">
-                    <label for="inpNama">Nama Panggilan / Nama Lapak (opsional)</label>
-                    <input class="auth-input" id="inpNama" type="text" maxlength="80" placeholder="contoh: Lapak Pak Budi" />
+                    <label for="inpUser">Username Unik</label>
+                    <input class="auth-input" id="inpUser" type="text" minlength="3" maxlength="24" placeholder="contoh: budi_antik" autocomplete="username" required />
                   </div>`
                 : ""
             }
             <div class="auth-field">
-              <label for="inpPass">Password</label>
-              <input class="auth-input" id="inpPass" type="password" minlength="4" placeholder="Minimal 4 karakter" autocomplete="${isReg ? "new-password" : "current-password"}" required />
+              <label for="inpEmail">Email</label>
+              <input class="auth-input" id="inpEmail" type="email" maxlength="120" placeholder="contoh: juragan@email.com" autocomplete="email" required />
             </div>
+            <div class="auth-field">
+              <label for="inpPass">Password</label>
+              <input class="auth-input" id="inpPass" type="password" minlength="6" placeholder="Minimal 6 karakter" autocomplete="${isReg ? "new-password" : "current-password"}" required />
+            </div>
+            ${
+              isReg
+                ? `<div class="auth-field">
+                    <label for="inpWarung">Nama Warung / Lapak (opsional)</label>
+                    <input class="auth-input" id="inpWarung" type="text" maxlength="24" placeholder="contoh: Lapak Antik Pak Budi" />
+                  </div>`
+                : ""
+            }
             <button type="submit" class="choice-btn primary" id="btnAuthSubmit">
-              ${isReg ? "✨ Buat Akun & Masuk" : "🔑 Masuk Akun"}
+              ${isReg ? "✨ Daftar & Buat Player ID (PL-XXXXXX)" : "🔑 Masuk ke Akun Cloud"}
             </button>
           </form>
 
-          <hr style="border:none;border-top:1.5px dashed #d8cab0;margin:12px 0" />
+          <hr style="border:none;border-top:1.5px dashed #c8b28e;margin:12px 0" />
           <button type="button" class="choice-btn" id="btnPlayGuest">
-            ← Kembali ke Menu Utama
-            <span class="choice-sub">Main langsung sebagai Tamu (save otomatis di browser)</span>
+            ${backBtnLabel}
           </button>
         </div>
       </div>`, "auth");
 
-    $("tabLogin").onclick = () => openAuthOverlay("login");
-    $("tabRegister").onclick = () => openAuthOverlay("register");
-    $("btnPlayGuest").onclick = () => openMainMenuOverlay();
+    const goBack = () => {
+      if (backTarget === "diamond") openDiamondOverlay("topup");
+      else if (backTarget === "game" && inGameSession) closeOverlay();
+      else openMainMenuOverlay();
+    };
+
+    if ($("btnAuthCloseTop")) $("btnAuthCloseTop").onclick = goBack;
+    $("tabLogin").onclick = () => openAuthOverlay("login", { returnTo: backTarget });
+    $("tabRegister").onclick = () => openAuthOverlay("register", { returnTo: backTarget });
+    $("btnPlayGuest").onclick = goBack;
 
     $("authForm").onsubmit = async (e) => {
       e.preventDefault();
-      const username = $("inpUser").value.trim();
-      const password = $("inpPass").value;
-      const nama_lengkap = $("inpNama") ? $("inpNama").value.trim() : "";
+      const email = $("inpEmail")?.value.trim() || "";
+      const password = $("inpPass")?.value || "";
+      const username = $("inpUser") ? $("inpUser").value.trim() : "";
+      const nama_warung = $("inpWarung") ? $("inpWarung").value.trim() : "";
       const btn = $("btnAuthSubmit");
       btn.disabled = true;
-      btn.textContent = "⏳ Memproses...";
+      btn.textContent = "⏳ Menghubungi Supabase...";
 
+      const guestCandidate = (inGameSession || DB.isMeaningfulState?.(state)) ? state : null;
       const res = isReg
-        ? await DB.register({ username, nama_lengkap, password })
-        : await DB.login({ username, password });
+        ? await DB.register({ username, email, password, nama_warung, guestState: guestCandidate })
+        : await DB.login({ email, password, guestState: guestCandidate });
 
       if (res?.ok) {
-        state = E.createInitialState();
-        E.setActiveSlot(1);
+        if (res.needsEmailConfirm) {
+          showToast(res.pesan);
+          openAuthOverlay("login", {
+            returnTo: backTarget,
+            feedback: { ok: true, text: res.pesan },
+          });
+          return;
+        }
+
+        showToast(res.pesan || "Berhasil masuk!");
+        // Muat progres (`money`, `diamond`, `day`, & `company_data`) langsung dari database Supabase
+        const slotToLoad = res.activeSlot || DB.getLastSlot() || 1;
+        const loaded = await DB.loadSlot(slotToLoad);
+        if (loaded.ok && loaded.state) {
+          state = loaded.state;
+          E.setActiveSlot(slotToLoad);
+        } else {
+          state = E.startNewInSlot(1);
+        }
+        E.ensureDiamond(state);
         lastShownMinute = -1;
         questDismissed = false;
-        showToast(res.pesan || "Berhasil masuk!");
-        renderTopBar();
-        openMainMenuOverlay();
+        render();
+
+        // Sinkronkan saldo Diamond terbaru dari server
+        cekDiamondSaweria({ manual: false });
+
+        if (backTarget === "diamond") {
+          inGameSession = true;
+          achUnlockGuard = false;
+          openDiamondOverlay("topup");
+        } else if (backTarget === "game" || inGameSession || res.migrated) {
+          enterGame(state, { isNew: !loaded.ok, slotNum: E.getActiveSlot() });
+        } else {
+          openMainMenuOverlay();
+        }
       } else {
-        showToast(res?.pesan || "Gagal memproses akun.");
+        const errMsg = res?.pesan || "Gagal memproses autentikasi Supabase.";
+        showToast(errMsg);
+        const msgBox = $("authInlineMsg");
+        if (msgBox) {
+          msgBox.textContent = errMsg;
+          msgBox.style.display = "block";
+        }
         btn.disabled = false;
-        btn.textContent = isReg ? "✨ Buat Akun & Masuk" : "🔑 Masuk Akun";
+        btn.textContent = isReg ? "✨ Daftar & Buat Player ID (PL-XXXXXX)" : "🔑 Masuk ke Akun Cloud";
       }
     };
   }
 
   function openMainMenuOverlay() {
+    const snap = DB.getSnapshot();
     const isAuth = DB.isAuthenticated();
     const user = DB.getUser();
     const slots = E.getSlotList();
@@ -2661,8 +2865,10 @@
     const anySaved = slots.some((s) => !s.empty);
 
     const accBanner = isAuth
-      ? `<div class="db-banner">👤 <b>@${esc(user.username)}</b>${user.nama_lengkap && user.nama_lengkap !== user.username ? ` (${esc(user.nama_lengkap)})` : ""}<br><span style="font-weight:600">💾 Progres tersimpan otomatis di akunmu (localStorage).</span></div>`
-      : `<div class="db-banner">💾 <b>Auto-Save Aktif (3 Slot):</b> Progres otomatis tersimpan di browser perangkat ini.</div>`;
+      ? `<div class="db-banner">☁️ <b>@${esc(user.username)}</b> • ID: <b>${esc(user.player_id || "-")}</b> • 💎 <b>${(user.diamond ?? 0).toLocaleString("id-ID")} DM</b><br><span style="font-weight:600">Seluruh data toko &amp; progres tersimpan otomatis di Cloud Supabase.</span></div>`
+      : !snap.configReady
+      ? `<div class="db-banner offline">⏳ <b>Status Cloud:</b> ${esc(snap.dbMessage)}</div>`
+      : `<div class="db-banner offline">🔑 <b>Belum Login:</b> Masuk atau Daftar akun Supabase agar progres toko &amp; saldo Diamond tersimpan online di database.</div>`;
 
     showOverlay(`
       <div class="comic-card menu-card">
@@ -2678,26 +2884,41 @@
           </div>
           ${accBanner}
           <div class="choice-stack">
-            <button class="choice-btn primary" id="btnMenuContinue" ${!lastInfo ? "disabled" : ""}>
-              ▶ Lanjutkan Game
+            ${
+              !isAuth
+                ? `<button class="choice-btn primary" id="btnMenuLogin">
+                    🔑 Daftar / Login Akun (Supabase)
+                    <span class="choice-sub">Wajib agar progres game &amp; Diamond tersimpan online</span>
+                  </button>`
+                : ""
+            }
+            <button class="choice-btn ${isAuth ? "primary" : ""}" id="btnMenuContinue" ${!lastInfo ? "disabled" : ""}>
+              ▶ Lanjutkan Game Cloud
               <span class="choice-sub">${
                 lastInfo
                   ? `Slot ${lastSlot} • Hari #${lastInfo.hari} (${E.formatJam(lastInfo.waktuMenit)} WIB) • ${E.formatRp(lastInfo.uang)}`
-                  : "Belum ada data save tersimpan"
+                  : isAuth
+                  ? "Belum ada data save tersimpan di akun ini"
+                  : "Login terlebih dahulu untuk memuat save dari Cloud"
               }</span>
-            </button>
-            <button class="choice-btn" id="btnMenuLoad">
-              📂 Load Save (3 Slot)
-              <span class="choice-sub">${anySaved ? "Pilih atau hapus salah satu dari 3 slot" : "Semua slot masih kosong"}</span>
-            </button>
-            <button class="choice-btn" id="btnMenuNew">
-              ✨ Mulai Game Baru
-              <span class="choice-sub">Pilih slot untuk memulai dari Hari #1</span>
             </button>
             ${
               isAuth
-                ? `<button class="choice-btn danger" id="btnMenuLogout">🚪 Ganti Akun / Logout (@${esc(user.username)})</button>`
-                : `<button class="choice-btn" id="btnMenuLogin">🔑 Masuk / Daftar Akun</button>`
+                ? `<button class="choice-btn" id="btnMenuLoad">
+                    📂 Pilih Slot Cloud (3 Slot)
+                    <span class="choice-sub">${anySaved ? "Pilih atau hapus salah satu dari 3 slot di Supabase" : "Semua slot masih kosong"}</span>
+                  </button>`
+                : ""
+            }
+            <button class="choice-btn" id="btnMenuNew">
+              ✨ ${isAuth ? "Mulai Game Baru di Cloud" : "Coba Main Tanpa Login (Mode Tamu)"}
+              <span class="choice-sub">${isAuth ? "Pilih slot untuk memulai dari Hari #1" : "Bisa disinkronkan ke akun Supabase kapan saja saat Login"}</span>
+            </button>
+            ${
+              isAuth
+                ? `<button class="choice-btn" id="btnMenuProfile">👤 Profil Akun &amp; Player ID (${esc(user.player_id || "-")})</button>
+                   <button class="choice-btn danger" id="btnMenuLogout">🚪 Ganti Akun / Logout (@${esc(user.username)})</button>`
+                : ""
             }
           </div>
         </div>
@@ -2705,28 +2926,35 @@
 
     if ($("btnMenuContinue")) {
       $("btnMenuContinue").onclick = async () => {
-        if (!lastSlot) return;
-        if (isAuth) {
-          $("btnMenuContinue").disabled = true;
-          const res = await DB.loadSlot(lastSlot);
-          if (res.ok) enterGame(res.state, { isNew: false, slotNum: lastSlot });
-          else {
-            showToast(res.pesan);
-            openMainMenuOverlay();
-          }
-        } else {
-          const loaded = E.loadSlot(lastSlot);
-          if (loaded) enterGame(loaded, { isNew: false, slotNum: lastSlot });
+        if (!lastSlot || !isAuth) return;
+        $("btnMenuContinue").disabled = true;
+        const res = await DB.loadSlot(lastSlot);
+        if (res.ok) enterGame(res.state, { isNew: false, slotNum: lastSlot });
+        else {
+          showToast(res.pesan);
+          openMainMenuOverlay();
         }
       };
     }
-    $("btnMenuLoad").onclick = () => openSlotsOverlay({ mode: "load", fromMenu: true });
-    $("btnMenuNew").onclick = () => openSlotsOverlay({ mode: "new", fromMenu: true });
+    if ($("btnMenuLoad")) {
+      $("btnMenuLoad").onclick = () => openSlotsOverlay({ mode: "load", fromMenu: true });
+    }
+    $("btnMenuNew").onclick = () => {
+      if (isAuth) {
+        openSlotsOverlay({ mode: "new", fromMenu: true });
+      } else {
+        enterGame(E.startNewInSlot(1), { isNew: true, slotNum: 1 });
+      }
+    };
+    if ($("btnMenuProfile")) {
+      $("btnMenuProfile").onclick = () => openAccountProfileOverlay();
+    }
     if ($("btnMenuLogout")) {
       $("btnMenuLogout").onclick = async () => {
         await DB.logout();
         state = E.createInitialState();
         E.setActiveSlot(1);
+        inGameSession = false;
         lastShownMinute = -1;
         questDismissed = false;
         renderTopBar();
@@ -2735,35 +2963,63 @@
       };
     }
     if ($("btnMenuLogin")) {
-      $("btnMenuLogin").onclick = () => openAuthOverlay("login");
+      $("btnMenuLogin").onclick = () => openAuthOverlay("login", { returnTo: "menu" });
     }
   }
 
   function openSlotsOverlay({ mode = "load", fromMenu = false } = {}) {
     const isAuth = DB.isAuthenticated();
+    if (!isAuth) {
+      showOverlay(`
+        <div class="comic-card auth-wood-modal">
+          <div class="auth-wood-head">
+            <div>
+              <h2 class="auth-wood-title">☁️ PENYIMPANAN CLOUD SUPABASE</h2>
+              <div class="auth-wood-sub">Wajib Login untuk Menyimpan &amp; Memuat Slot</div>
+            </div>
+            <button type="button" class="misi-close-btn" id="btnGuestSlotClose">✕ Tutup</button>
+          </div>
+          <div class="comic-body">
+            <div class="db-banner offline">
+              🔒 Data pemain kini 100% disimpan di database <b>Supabase (PostgreSQL)</b> (tidak lagi di <code>localStorage</code>).<br>
+              Silakan <b>Login</b> atau <b>Daftar</b> sekarang — seluruh progres yang sedang kamu mainkan akan langsung tersimpan otomatis ke akunmu!
+            </div>
+            <div class="choice-stack">
+              <button type="button" class="choice-btn primary" id="btnGuestSlotLogin">🔑 Login / Daftar Akun Sekarang</button>
+              ${!fromMenu ? `<button type="button" class="choice-btn" id="btnGoMainMenu">🏠 Kembali ke Menu Utama</button>` : ""}
+            </div>
+          </div>
+        </div>`, fromMenu ? "slots-menu" : "slots");
+
+      $("btnGuestSlotClose").onclick = () => (fromMenu ? openMainMenuOverlay() : closeOverlay());
+      $("btnGuestSlotLogin").onclick = () => openAuthOverlay("login", { returnTo: fromMenu ? "menu" : "game" });
+      if ($("btnGoMainMenu")) {
+        $("btnGoMainMenu").onclick = () => {
+          inGameSession = false;
+          openMainMenuOverlay();
+        };
+      }
+      return;
+    }
+
     const user = DB.getUser();
     const slots = E.getSlotList();
     const curSlot = E.getActiveSlot();
-    const storageTag = isAuth ? `💾 @${user.username}` : "💾 Lokal";
+    const storageTag = `☁️ @${user.username}`;
     const title =
-      mode === "new" ? `✨ Pilih Slot Baru (${storageTag})`
-      : mode === "save" ? `💾 Save / Load (${storageTag})`
-      : `📂 Load Save (${storageTag})`;
-
-    const canImportLocal =
-      isAuth &&
-      slots.every((s) => s.empty) &&
-      E.getLocalSlotList().some((s) => !s.empty);
+      mode === "new" ? `✨ Pilih Slot Cloud Baru (${storageTag})`
+      : mode === "save" ? `💾 Cloud Save / Load (${storageTag})`
+      : `📂 Load Save Cloud (${storageTag})`;
 
     const cards = slots
       .map((s) => {
         const isCurrent = !fromMenu && !s.empty && s.slot === curSlot;
-        let infoHtml = `<div class="slot-meta"><i>— Slot Kosong —</i></div>`;
+        let infoHtml = `<div class="slot-meta"><i>— Slot Cloud Kosong —</i></div>`;
         let btns = "";
 
         if (s.empty) {
           if (mode === "save") {
-            btns = `<button class="btn-sm primary" data-slot-save="${s.slot}">💾 Simpan di Sini</button>`;
+            btns = `<button class="btn-sm primary" data-slot-save="${s.slot}">☁️ Simpan di Sini</button>`;
           } else {
             btns = `<button class="btn-sm primary" data-slot-new="${s.slot}">Mulai Baru</button>`;
           }
@@ -2816,6 +3072,7 @@
     if ($("btnGoMainMenu")) {
       $("btnGoMainMenu").onclick = async () => {
         await E.saveGame(state, curSlot, { immediate: true });
+        inGameSession = false;
         openMainMenuOverlay();
       };
     }
@@ -2824,16 +3081,11 @@
       b.onclick = async () => {
         const num = Number(b.dataset.slotLoad);
         b.disabled = true;
-        if (isAuth) {
-          const res = await DB.loadSlot(num);
-          if (res.ok) enterGame(res.state, { isNew: false, slotNum: num });
-          else {
-            showToast(res.pesan);
-            b.disabled = false;
-          }
-        } else {
-          const loaded = E.loadSlot(num);
-          if (loaded) enterGame(loaded, { isNew: false, slotNum: num });
+        const res = await DB.loadSlot(num);
+        if (res.ok) enterGame(res.state, { isNew: false, slotNum: num });
+        else {
+          showToast(res.pesan);
+          b.disabled = false;
         }
       };
     });
@@ -2846,7 +3098,7 @@
     $("overlay").querySelectorAll("[data-slot-overwrite]").forEach((b) => {
       b.onclick = () => {
         const num = Number(b.dataset.slotOverwrite);
-        if (confirm(`Timpa data di Slot ${num} dan mulai baru dari Hari #1?`)) {
+        if (confirm(`Timpa data Cloud di Slot ${num} dan mulai baru dari Hari #1?`)) {
           enterGame(E.startNewInSlot(num), { isNew: true, slotNum: num });
         }
       };
@@ -2856,21 +3108,21 @@
         const num = Number(b.dataset.slotSave);
         const target = slots.find((x) => x.slot === num);
         if (target && !target.empty && num !== curSlot) {
-          if (!confirm(`Timpa save lama di Slot ${num}?`)) return;
+          if (!confirm(`Timpa save Cloud lama di Slot ${num}?`)) return;
         }
         b.disabled = true;
         await E.saveGame(state, num, { immediate: true });
-        showToast(isAuth ? `Tersimpan untuk @${DB.getUser().username} (Slot ${num})!` : `Tersimpan di browser (Slot ${num})!`);
+        showToast(`☁️ Tersimpan di Supabase untuk @${DB.getUser().username} (Slot ${num})!`);
         openSlotsOverlay({ mode: "save", fromMenu: false });
       };
     });
     $("overlay").querySelectorAll("[data-slot-del]").forEach((b) => {
       b.onclick = async () => {
         const num = Number(b.dataset.slotDel);
-        if (confirm(`Hapus permanen save di Slot ${num}?`)) {
+        if (confirm(`Hapus permanen save Cloud di Slot ${num}?`)) {
           b.disabled = true;
           await E.deleteSlot(num);
-          showToast(`Slot ${num} dihapus.`);
+          showToast(`Slot ${num} dihapus dari Supabase.`);
           openSlotsOverlay({ mode, fromMenu });
         }
       };
@@ -2880,6 +3132,25 @@
   DB.onChange(() => {
     renderTopBar();
   });
+
+  if (DB.onDiamondChange) {
+    DB.onDiamondChange(({ balance, delta, source }) => {
+      E.syncDiamondFromServer(
+        state,
+        balance,
+        delta > 0 && source === "realtime" ? "Top-Up Saweria Realtime" : ""
+      );
+      if (delta > 0 && source === "realtime") {
+        const msg = `🎉 Pembayaran diterima! +${delta} Diamond masuk ke akun Anda!`;
+        lastTopupMsg = { ok: true, text: msg };
+        showToast(msg);
+      }
+      renderTopBar();
+      if (activeOverlayKind === "diamond") {
+        openDiamondOverlay(activeDiamondTab, { skipAutoCheck: true });
+      }
+    });
+  }
 
   function openSponsorAdOverlay() {
     const menit = D.CONFIG.AD_INTERVAL_MIN || 7;
@@ -3047,8 +3318,7 @@
     });
   }
 
-  // --- Toko Diamond, Top-Up Saweria (Auto-Claim Webhook), Redeem & Tukar Diamond ---
-  const PLAYER_ID_KEY = "loak_player_id_v1";
+  // --- Toko Diamond, Top-Up Saweria (Wajib Login Supabase), Redeem & Tukar Diamond ---
   const SAWERIA_DEFAULT_URL = "https://saweria.co/Sidoarjo";
   let activeDiamondTab = "topup";
   let lastRedeemMsg = null; // { ok: boolean, text: string }
@@ -3064,27 +3334,19 @@
     <polygon points="12,4 7,9 17,9" fill="#e0f2fe"/>
   </svg>`;
 
-  function generatePlayerId() {
-    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // mudah dibaca, tanpa 0/O/1/I
-    let code = "";
-    for (let i = 0; i < 6; i++) {
-      code += chars[Math.floor(Math.random() * chars.length)];
-    }
-    return `PL-${code}`;
-  }
-
   function getPlayerId() {
-    try {
-      const saved = String(localStorage.getItem(PLAYER_ID_KEY) || "").trim().toUpperCase();
-      if (/^PL-[A-Z0-9]{6}$/.test(saved)) return saved;
-    } catch (_) {}
-    const fresh = generatePlayerId();
-    try { localStorage.setItem(PLAYER_ID_KEY, fresh); } catch (_) {}
-    return fresh;
+    if (!DB?.isAuthenticated?.()) return null;
+    return DB.getPlayerId() || null;
   }
 
   async function copyPlayerId({ silent = false } = {}) {
     const pid = getPlayerId();
+    if (!pid) {
+      if (!silent) {
+        showToast("Silakan Login terlebih dahulu untuk melihat dan menyalin Player ID Anda.");
+      }
+      return false;
+    }
     let ok = false;
     try {
       if (navigator.clipboard && window.isSecureContext) {
@@ -3120,30 +3382,33 @@
 
   function startDiamondPoll() {
     if (diamondPollTimer) return;
+    if (!DB?.isAuthenticated?.()) return;
     if (window.location?.protocol === "file:") return;
     diamondPollTimer = setInterval(() => {
-      if (activeOverlayKind !== "diamond") {
+      if (activeOverlayKind !== "diamond" || !DB?.isAuthenticated?.()) {
         stopDiamondPoll();
         return;
       }
       cekDiamondSaweria({ manual: false });
-    }, 5000);
+    }, 6000);
   }
 
   async function cekDiamondSaweria({ manual = false } = {}) {
+    if (!DB?.isAuthenticated?.()) return 0;
     if (diamondClaimBusy) return 0;
     if (window.location?.protocol === "file:") {
       if (manual) {
         lastTopupMsg = {
           ok: false,
-          text: "ℹ️ Pengecekan otomatis Saweria aktif saat game dibuka di Vercel (https://).",
+          text: "ℹ️ Sinkronisasi pembayaran Saweria aktif saat game dijalankan di Vercel (https://).",
         };
-        if (activeOverlayKind === "diamond") openDiamondOverlay(activeDiamondTab);
+        if (activeOverlayKind === "diamond") openDiamondOverlay(activeDiamondTab, { skipAutoCheck: true });
       }
       return 0;
     }
 
     const playerId = getPlayerId();
+    if (!playerId) return 0;
     diamondClaimBusy = true;
     try {
       const resp = await fetch(`/api/claim-diamond?playerId=${encodeURIComponent(playerId)}`, {
@@ -3152,29 +3417,49 @@
         headers: { Accept: "application/json" },
       });
       const data = await resp.json().catch(() => ({}));
-      const masuk = Math.floor(Number(data?.diamond) || 0);
-      if (resp.ok && data?.success && masuk > 0) {
-        E.tambahDiamond(state, masuk, `Top-Up Saweria (${playerId})`);
-        const msg = `🎉 Pembayaran diterima! +${masuk} Diamond masuk!`;
-        lastTopupMsg = { ok: true, text: msg };
-        showToast(msg);
-        render();
-        if (activeOverlayKind === "diamond") openDiamondOverlay(activeDiamondTab);
-        return masuk;
+      const prevBal = Math.max(0, Math.floor(Number(state.diamond) || 0));
+
+      if (resp.ok && data?.success) {
+        const serverBal =
+          typeof data.balance === "number" && Number.isFinite(data.balance)
+            ? Math.max(0, Math.floor(data.balance))
+            : null;
+        const newly = Math.max(0, Math.floor(Number(data.newlyCredited ?? data.diamond) || 0));
+
+        if (serverBal !== null) {
+          await DB.refreshProfileBalance();
+          E.syncDiamondFromServer(
+            state,
+            serverBal,
+            newly > 0 ? `Top-Up Saweria (${playerId})` : ""
+          );
+        }
+
+        const gained = newly > 0 ? newly : (serverBal !== null && serverBal > prevBal ? serverBal - prevBal : 0);
+        if (gained > 0) {
+          const msg = `🎉 Pembayaran diterima! +${gained} Diamond masuk ke akun @${DB.getUser()?.username} (Saldo: ${state.diamond} DM)!`;
+          lastTopupMsg = { ok: true, text: msg };
+          showToast(msg);
+          render();
+          if (activeOverlayKind === "diamond") openDiamondOverlay(activeDiamondTab, { skipAutoCheck: true });
+          return gained;
+        }
       }
+
       if (manual) {
         if (data?.configured === false) {
           lastTopupMsg = {
             ok: false,
-            text: "⚠️ Server penyimpanan Diamond belum dikonfigurasi di Vercel (set Upstash Redis atau DATABASE_URL).",
+            text: "⚠️ SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY belum dikonfigurasi di Vercel Environment Variables.",
           };
         } else {
           lastTopupMsg = {
             ok: true,
-            text: `⏳ Belum ada pembayaran baru untuk ID ${playerId}. Jika baru transfer, tunggu beberapa detik lalu cek lagi.`,
+            text: `✅ Saldo tersinkron (${state.diamond.toLocaleString("id-ID")} DM). Belum ada pembayaran Saweria baru untuk ID ${playerId}.`,
           };
         }
-        if (activeOverlayKind === "diamond") openDiamondOverlay(activeDiamondTab);
+        renderTopBar();
+        if (activeOverlayKind === "diamond") openDiamondOverlay(activeDiamondTab, { skipAutoCheck: true });
       }
     } catch (_) {
       if (manual) {
@@ -3182,7 +3467,7 @@
           ok: false,
           text: "⚠️ Tidak bisa terhubung ke server pengecekan pembayaran saat ini.",
         };
-        if (activeOverlayKind === "diamond") openDiamondOverlay(activeDiamondTab);
+        if (activeOverlayKind === "diamond") openDiamondOverlay(activeDiamondTab, { skipAutoCheck: true });
       }
     } finally {
       diamondClaimBusy = false;
@@ -3191,6 +3476,13 @@
   }
 
   async function beliPaketDiamond(paketId) {
+    // Proteksi Wajib Login sebelum membeli Diamond
+    if (!DB?.isAuthenticated?.()) {
+      showToast("Silakan Login atau Daftar akun terlebih dahulu untuk membeli Diamond agar Diamond masuk ke akun Anda.");
+      openAuthOverlay("login", { returnTo: "diamond" });
+      return;
+    }
+
     const paket = (D.PAKET_DIAMOND || []).find((p) => p.paketId === paketId);
     if (!paket) {
       showToast("Paket Diamond tidak ditemukan.");
@@ -3199,8 +3491,12 @@
 
     const saweriaUrl = D.CONFIG.SAWERIA_URL || SAWERIA_DEFAULT_URL;
     const pid = getPlayerId();
+    if (!pid) {
+      showToast("Player ID akun belum tersedia. Coba muat ulang profil akun Anda.");
+      return;
+    }
 
-    // Salin ID pemain ke clipboard otomatis lalu buka Saweria di tab baru
+    // Salin ID pemain dari database ke clipboard lalu buka Saweria di tab baru
     copyPlayerId({ silent: true });
     window.open(saweriaUrl, "_blank", "noopener,noreferrer");
 
@@ -3211,16 +3507,17 @@
     };
     showToast(`🔗 Saweria dibuka! ID ${pid} disalin — tempel di kolom PESAN Saweria.`);
     startDiamondPoll();
-    if (activeOverlayKind === "diamond") openDiamondOverlay(activeDiamondTab);
+    if (activeOverlayKind === "diamond") openDiamondOverlay(activeDiamondTab, { skipAutoCheck: true });
   }
   window.beliPaketDiamond = beliPaketDiamond;
 
-  function openDiamondOverlay(tab = activeDiamondTab) {
+  function openDiamondOverlay(tab = activeDiamondTab, { skipAutoCheck = false } = {}) {
     E.ensureDiamond(state);
     activeDiamondTab = tab === "tukar" ? "tukar" : "topup";
     const isTopup = activeDiamondTab === "topup";
-    const playerId = getPlayerId();
-    const uname = DB?.isAuthenticated?.() ? `@${DB.getUser()?.username}` : "";
+    const isAuth = Boolean(DB?.isAuthenticated?.());
+    const playerId = isAuth ? (getPlayerId() || "-") : "";
+    const uname = isAuth ? `@${DB.getUser()?.username}` : "";
     const adTarget = Math.max(1, Number(D.CONFIG.IKLAN_PER_DIAMOND) || 5);
     const adCount = Math.min(adTarget, Math.max(0, state.iklanDiamondCount || 0));
     const adPct = Math.round((adCount / adTarget) * 100);
@@ -3231,13 +3528,19 @@
         <div class="dm-pkg-ico">${p.ikon}</div>
         <div class="dm-pkg-name">${esc(p.nama)}</div>
         <div class="dm-pkg-amount">
-          <b>${p.diamond}</b>${p.bonus > 0 ? `<span class="dm-pkg-bonus">+${p.bonus} Bonus</span>` : ""}
-          <span class="dm-pkg-unit">Diamond${p.bonus > 0 ? ` (Total ${p.total})` : ""}</span>
+          <b>${p.total}</b>${p.bonus > 0 ? `<span class="dm-pkg-bonus">${p.diamond} + ${p.bonus} Bonus</span>` : ""}
+          <span class="dm-pkg-unit">Diamond (${E.formatRp(p.harga)})</span>
         </div>
         <div class="dm-pkg-desc">${esc(p.ket)}</div>
-        <button type="button" class="dm-btn-buy" data-paket-id="${esc(p.paketId)}">
-          Beli • ${E.formatRp(p.harga)}
-        </button>
+        ${
+          isAuth
+            ? `<button type="button" class="dm-btn-buy" data-paket-id="${esc(p.paketId)}">
+                Beli • ${E.formatRp(p.harga)}
+              </button>`
+            : `<button type="button" class="dm-btn-buy is-locked" disabled title="Silakan Login terlebih dahulu untuk membeli Diamond">
+                🔒 Wajib Login • ${E.formatRp(p.harga)}
+              </button>`
+        }
       </div>`).join("");
 
     const stokRusak = state.stok.filter((i) => i.kondisi < 100);
@@ -3255,7 +3558,9 @@
             }).join("")}
           </select>`
         : "";
-      const noteTxt = energiPenuh
+      const noteTxt = !isAuth
+        ? `<div class="dm-ex-warn">Login akun terlebih dahulu untuk menukar saldo Diamond.</div>`
+        : energiPenuh
         ? `<div class="dm-ex-warn">Energi sudah penuh (${state.energi}/${E.energiMaks(state)}).</div>`
         : noRestorasiItem
         ? `<div class="dm-ex-warn">Belum ada barang di stok dengan kondisi &lt; 100%.</div>`
@@ -3272,26 +3577,40 @@
           </div>
           <div class="dm-ex-act">
             <div class="dm-ex-cost">${DIAMOND_GEM_SVG}<span>${it.biaya}</span></div>
-            <button type="button" class="dm-btn-ex" data-tukar-id="${esc(it.id)}" ${!cukup || energiPenuh || noRestorasiItem ? "disabled" : ""}>
+            <button type="button" class="dm-btn-ex" data-tukar-id="${esc(it.id)}" ${!isAuth || !cukup || energiPenuh || noRestorasiItem ? "disabled" : ""}>
               Tukar
             </button>
           </div>
         </div>`;
     }).join("");
 
-    const bodyHtml = isTopup
+    const topIdentityOrGateHtml = isAuth
       ? `
         <div class="dm-pid-box">
           <div class="dm-pid-info">
-            <div class="dm-pid-label">🆔 ID Pemain Kamu${uname ? ` <span class="dm-pid-user">(${esc(uname)})</span>` : ""}:</div>
-            <div class="dm-pid-hint">Masukkan ID ini pada kolom <b>PESAN</b> di Saweria agar Diamond masuk otomatis!</div>
+            <div class="dm-pid-label">🆔 ID Pemain Akun Kamu${uname ? ` <span class="dm-pid-user">(${esc(uname)})</span>` : ""}:</div>
+            <div class="dm-pid-hint">Tempel ID ini pada kolom <b>PESAN</b> di Saweria agar Diamond langsung masuk otomatis ke akun Supabase Anda!</div>
           </div>
           <div class="dm-pid-actions">
             <code class="dm-pid-code" id="txtPlayerId">${esc(playerId)}</code>
             <button type="button" class="dm-btn-copy" id="btnCopyPlayerId">📋 Salin ID</button>
-            <button type="button" class="dm-btn-check" id="btnCheckSaweria" title="Cek pembayaran Saweria sekarang">🔄 Cek</button>
+            <button type="button" class="dm-btn-check" id="btnCheckSaweria" title="Sinkronkan saldo Diamond dari Supabase">🔄 Cek Saldo</button>
           </div>
-        </div>
+        </div>`
+      : `
+        <div class="dm-auth-gate">
+          <div class="dm-auth-gate-main">
+            <span class="dm-auth-gate-ico">🔒</span>
+            <div class="dm-auth-gate-txt">
+              Silakan Login atau Daftar akun terlebih dahulu untuk membeli Diamond agar Diamond masuk ke akun Anda.
+            </div>
+          </div>
+          <button type="button" class="dm-btn-login-now" id="btnDiamondLoginNow">🔑 Login Sekarang</button>
+        </div>`;
+
+    const bodyHtml = isTopup
+      ? `
+        ${topIdentityOrGateHtml}
         ${lastTopupMsg ? `<div class="dm-feedback ${lastTopupMsg.ok ? "ok" : "err"}" style="margin-bottom:10px">${esc(lastTopupMsg.text)}</div>` : ""}
         <div class="dm-pkg-grid">${paketsHtml}</div>
         <div class="dm-sec-divider"><span>📺 Diamond Gratis dari Iklan</span></div>
@@ -3302,17 +3621,21 @@
               <div class="dm-ad-track"><div class="dm-ad-fill" style="width:${adPct}%"></div></div>
               <span class="dm-ad-cnt">${adCount}/${adTarget} Iklan</span>
             </div>
-            <div class="dm-ad-hint">Tonton iklan sponsor untuk mengisi progres. Saat mencapai ${adTarget}/${adTarget}, +1 Diamond langsung masuk otomatis!</div>
+            <div class="dm-ad-hint">${
+              isAuth
+                ? `Tonton iklan sponsor untuk mengisi progres. Saat mencapai ${adTarget}/${adTarget}, +1 Diamond langsung tersimpan di akun Supabase Anda!`
+                : `Login akun terlebih dahulu agar bonus +1 Diamond dari iklan masuk ke akun Anda.`
+            }</div>
           </div>
           <button type="button" class="dm-btn-ad" id="btnWatchDiamondAd">
-            🎬 Tonton Iklan (+1/${adTarget})
+            ${isAuth ? `🎬 Tonton Iklan (+1/${adTarget})` : `🔑 Login & Tonton Iklan`}
           </button>
         </div>
         <div class="dm-sec-divider"><span>🎁 Kode Redeem</span></div>
         <div class="dm-redeem-box">
           <form class="dm-redeem-row" id="dmRedeemForm">
-            <input type="text" class="dm-redeem-input" id="inpRedeemCode" placeholder="Masukkan kode redeem..." maxlength="32" autocomplete="off" />
-            <button type="submit" class="dm-btn-redeem" id="btnRedeemSubmit">Tukar</button>
+            <input type="text" class="dm-redeem-input" id="inpRedeemCode" placeholder="${isAuth ? "Masukkan kode redeem..." : "Login dahulu untuk tukar kode redeem..."}" maxlength="32" autocomplete="off" ${!isAuth ? "disabled" : ""} />
+            <button type="submit" class="dm-btn-redeem" id="btnRedeemSubmit">${isAuth ? "Tukar" : "🔑 Login"}</button>
           </form>
           ${lastRedeemMsg ? `<div class="dm-feedback ${lastRedeemMsg.ok ? "ok" : "err"}" id="dmRedeemMsg">${esc(lastRedeemMsg.text)}</div>` : ""}
           <div class="dm-redeem-hint-row">
@@ -3321,8 +3644,9 @@
           </div>
         </div>`
       : `
+        ${!isAuth ? topIdentityOrGateHtml : ""}
         <div class="dm-ex-list">${exchangeHtml}</div>
-        <div class="dm-ex-foot">Saldo kamu saat ini: <b>${state.diamond.toLocaleString("id-ID")} Diamond</b>. Semua penukaran langsung aktif &amp; otomatis tersimpan.</div>`;
+        <div class="dm-ex-foot">Saldo akun kamu saat ini: <b>${state.diamond.toLocaleString("id-ID")} Diamond</b>. Semua penukaran langsung tersimpan di Cloud Supabase.</div>`;
 
     showOverlay(`
       <div class="comic-card dm-modal">
@@ -3354,9 +3678,12 @@
       lastTopupMsg = null;
       closeOverlay();
     };
-    $("tabDmTopup").onclick = () => openDiamondOverlay("topup");
-    $("tabDmTukar").onclick = () => openDiamondOverlay("tukar");
+    $("tabDmTopup").onclick = () => openDiamondOverlay("topup", { skipAutoCheck: true });
+    $("tabDmTukar").onclick = () => openDiamondOverlay("tukar", { skipAutoCheck: true });
 
+    if ($("btnDiamondLoginNow")) {
+      $("btnDiamondLoginNow").onclick = () => openAuthOverlay("login", { returnTo: "diamond" });
+    }
     if ($("btnCopyPlayerId")) {
       $("btnCopyPlayerId").onclick = () => copyPlayerId({ silent: false });
     }
@@ -3368,27 +3695,47 @@
       btn.onclick = () => beliPaketDiamond(btn.dataset.paketId);
     });
 
-    startDiamondPoll();
+    if (isAuth) {
+      startDiamondPoll();
+      if (!skipAutoCheck) {
+        cekDiamondSaweria({ manual: false });
+      }
+    }
 
     if ($("btnWatchDiamondAd")) {
-      $("btnWatchDiamondAd").onclick = () => {
+      $("btnWatchDiamondAd").onclick = async () => {
+        if (!DB?.isAuthenticated?.()) {
+          openAuthOverlay("login", { returnTo: "diamond" });
+          return;
+        }
+        const adBtn = $("btnWatchDiamondAd");
+        if (adBtn) adBtn.disabled = true;
         window.Loak.Ads?.openDirectAd?.();
-        const res = E.tontonIklanDiamond(state);
+        const res = await E.tontonIklanDiamond(state);
         showToast(res.pesan);
         render();
-        openDiamondOverlay("topup");
+        openDiamondOverlay("topup", { skipAutoCheck: true });
       };
     }
 
     if ($("dmRedeemForm")) {
-      $("dmRedeemForm").onsubmit = (e) => {
+      $("dmRedeemForm").onsubmit = async (e) => {
         e.preventDefault();
+        if (!DB?.isAuthenticated?.()) {
+          openAuthOverlay("login", { returnTo: "diamond" });
+          return;
+        }
         const val = $("inpRedeemCode")?.value || "";
-        const res = E.redeemKode(state, val);
+        const subBtn = $("btnRedeemSubmit");
+        if (subBtn) {
+          subBtn.disabled = true;
+          subBtn.textContent = "⏳...";
+        }
+        const res = await E.redeemKode(state, val);
         lastRedeemMsg = { ok: res.ok, text: res.pesan };
         showToast(res.pesan);
         render();
-        openDiamondOverlay("topup");
+        openDiamondOverlay("topup", { skipAutoCheck: true });
       };
     }
 
@@ -3397,10 +3744,11 @@
     }
 
     $("overlay").querySelectorAll("[data-tukar-id]").forEach((btn) => {
-      btn.onclick = () => {
+      btn.onclick = async () => {
         const id = btn.dataset.tukarId;
         const targetUid = id === "percepat_restorasi" ? ($("selDmRestorasi")?.value || null) : null;
-        const res = E.tukarDiamond(state, id, targetUid);
+        btn.disabled = true;
+        const res = await E.tukarDiamond(state, id, targetUid);
         showToast(res.pesan);
         render();
         if (res.ok && res.bukaPasar) {
@@ -3408,33 +3756,28 @@
           openSumberOverlay("pasar_subuh");
           return;
         }
-        openDiamondOverlay("tukar");
+        openDiamondOverlay("tukar", { skipAutoCheck: true });
       };
     });
   }
 
-  // --- Modal Chat Admin (untuk tanya kode redeem, top-up, atau bantuan) ---
-  const ADMIN_CHAT_KEY = "loak_admin_chat_v1";
+  // --- Modal Chat Admin (riwayat sesi saat ini, tanpa menyimpan data pemain di localStorage) ---
+  let adminChatSession = null;
 
   function loadAdminChat() {
-    try {
-      const raw = localStorage.getItem(ADMIN_CHAT_KEY);
-      const list = raw ? JSON.parse(raw) : [];
-      if (Array.isArray(list) && list.length > 0) return list;
-    } catch (_) {}
-    return [
+    if (Array.isArray(adminChatSession) && adminChatSession.length > 0) return adminChatSession;
+    adminChatSession = [
       {
         from: "admin",
         text: "Halo Juragan! 👋 Ada yang bisa dibantu? Silakan tanya soal kode redeem terbaru, kendala top-up Diamond, atau saran untuk Pasar Loak Sidomulyo.",
         ts: Date.now(),
       },
     ];
+    return adminChatSession;
   }
 
   function saveAdminChat(msgs) {
-    try {
-      localStorage.setItem(ADMIN_CHAT_KEY, JSON.stringify(msgs.slice(-40)));
-    } catch (_) {}
+    adminChatSession = msgs.slice(-40);
   }
 
   function formatChatTime(ts) {
@@ -3570,10 +3913,17 @@
 
     if ($("btnClearChat")) {
       $("btnClearChat").onclick = () => {
-        try { localStorage.removeItem(ADMIN_CHAT_KEY); } catch (_) {}
+        adminChatSession = null;
         openChatAdminOverlay({ fromDiamond });
       };
     }
+  }
+
+  if ($("btnAccount")) {
+    $("btnAccount").onclick = () => {
+      if (DB?.isAuthenticated?.()) openAccountProfileOverlay();
+      else openAuthOverlay("login", { returnTo: inGameSession ? "game" : "menu" });
+    };
   }
 
   if ($("btnMisi")) {
@@ -3733,10 +4083,17 @@
     if (document.visibilityState === "visible") checkForGameUpdate();
   });
 
-  // Langsung muat sesi localStorage & buka Menu Utama (tanpa server / PHP / MySQL)
-  DB.checkStatus();
+  // Muat sesi Supabase Auth & profil dari PostgreSQL, lalu perbarui Menu Utama & saldo Diamond
   renderTopBar();
   openMainMenuOverlay();
-  // Cek 1x otomatis saat halaman dimuat/di-refresh jika ada pending Diamond dari Saweria
-  setTimeout(() => { cekDiamondSaweria({ manual: false }); }, 800);
+  DB.checkStatus().then(async () => {
+    E.ensureDiamond(state);
+    renderTopBar();
+    if (activeOverlayKind === "menu") {
+      openMainMenuOverlay();
+    }
+    if (DB.isAuthenticated()) {
+      await cekDiamondSaweria({ manual: false });
+    }
+  });
 })();

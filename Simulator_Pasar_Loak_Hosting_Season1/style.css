@@ -5774,3 +5774,180 @@ kbd {
   .dm-ex-act { width: 100%; flex-direction: row; justify-content: space-between; }
   .dm-btn-ex { min-width: 110px; }
 }
+
+
+/* =====================================================================
+   SUPABASE CLOUD AUTH, PROFIL AKUN & PROTEKSI WAJIB LOGIN TOKO DIAMOND
+   ===================================================================== */
+.hud-user-btn {
+  cursor: pointer;
+  font-family: inherit;
+  transition: transform 0.12s, filter 0.12s;
+}
+.hud-user-btn:hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+.hud-user-inner.is-login-cta {
+  background: linear-gradient(180deg, #ffe596 0%, #eab246 100%);
+  border-color: #5c3409;
+  color: #361c07;
+  max-width: 138px;
+}
+.topbar #btnAccount.is-authed {
+  background: linear-gradient(180deg, #dcfce7 0%, #86efac 100%);
+  border-color: #166534;
+}
+.topbar #btnAccount.is-guest {
+  background: linear-gradient(180deg, #ffe28c 0%, #eab246 100%);
+  border-color: #6b3e10;
+}
+
+/* Modal Daftar & Login Bergaya Kayu Vintage */
+.comic-card.auth-wood-modal {
+  width: min(490px, 95vw);
+  max-height: 90dvh;
+  border: 4px solid #593518;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #f8eed6 0%, #efe0bb 100%);
+  box-shadow:
+    inset 0 0 0 2px #c8a26d,
+    inset 0 0 20px rgba(139, 96, 48, 0.16),
+    0 18px 42px rgba(24, 12, 4, 0.55);
+}
+.auth-wood-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 16px;
+  background:
+    repeating-linear-gradient(180deg, rgba(255, 230, 185, 0.05) 0 2px, transparent 2px 7px),
+    linear-gradient(180deg, #8e582e 0%, #6b3d1d 60%, #552e14 100%);
+  border-bottom: 3px solid #3c1f0c;
+  box-shadow: inset 0 2px 0 rgba(255, 224, 173, 0.32), 0 3px 8px rgba(0, 0, 0, 0.28);
+}
+.auth-wood-title {
+  margin: 0;
+  font-size: 1.16rem;
+  font-weight: 900;
+  letter-spacing: 0.5px;
+  color: #fff3d4;
+  text-shadow: 0 2px 0 #361907, 1px 0 0 #361907;
+}
+.auth-wood-sub {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #f3dfb3;
+  margin-top: 2px;
+}
+
+/* Proteksi Wajib Login pada Toko Diamond */
+.dm-auth-gate {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 13px;
+  padding: 13px 15px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #fff6db 0%, #f5df9e 100%);
+  border: 2.5px solid #9a5b13;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.82),
+    0 3px 10px rgba(72, 41, 10, 0.18);
+}
+.dm-auth-gate-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex: 1;
+  min-width: 220px;
+}
+.dm-auth-gate-ico {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #8e582e 0%, #5e3415 100%);
+  border: 2px solid #3c1f0c;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.2rem;
+  flex-shrink: 0;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.22);
+}
+.dm-auth-gate-txt {
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: #3b1f07;
+  line-height: 1.42;
+}
+.dm-btn-login-now {
+  flex-shrink: 0;
+  padding: 9px 16px;
+  border-radius: 9px;
+  border: 2px solid #3c1f0c;
+  background: linear-gradient(180deg, #74c451 0%, #469630 58%, #347623 100%);
+  color: #fff;
+  font-family: inherit;
+  font-size: 0.86rem;
+  font-weight: 900;
+  cursor: pointer;
+  text-shadow: 0 1px 1px rgba(18, 48, 12, 0.65);
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.48), 0 3px 6px rgba(24, 58, 18, 0.28);
+  transition: transform 0.12s, filter 0.12s;
+}
+.dm-btn-login-now:hover {
+  filter: brightness(1.07);
+  transform: translateY(-1px);
+}
+.dm-btn-buy.is-locked {
+  background: linear-gradient(180deg, #b8ad9b 0%, #8d8270 100%);
+  border-color: #574e40;
+  color: #f7f2e8;
+  text-shadow: none;
+  cursor: not-allowed;
+  opacity: 0.85;
+}
+.dm-pkg-card.is-locked-card .dm-btn-buy.is-locked {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+/* Kartu Info Profil Akun Cloud */
+.acc-profile-box {
+  padding: 12px 14px;
+  border-radius: 11px;
+  background: linear-gradient(180deg, #fffaf0 0%, #f3e4c3 100%);
+  border: 2px solid #9c7952;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.acc-profile-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.85rem;
+  padding-bottom: 6px;
+  border-bottom: 1px dashed #d5c19d;
+}
+.acc-profile-row:last-child {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+@media (max-width: 640px) {
+  .dm-auth-gate {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .dm-btn-login-now {
+    width: 100%;
+    text-align: center;
+  }
+}

@@ -1,17 +1,25 @@
 /**
- * SIMULATOR PASAR LOAK — KLAIM PENDING DIAMOND (api/claim-diamond.js)
- * --------------------------------------------------------------------
+ * SIMULATOR PASAR LOAK — SINKRONISASI & KLAIM DIAMOND SUPABASE (api/claim-diamond.js)
+ * -----------------------------------------------------------------------------------
  * Menerima HTTP GET /api/claim-diamond?playerId=PL-XXXXXX
- * - Jika ada saldo pendingDiamond > 0: kembalikan { success: true, diamond: jumlah }
- *   lalu reset saldo pending menjadi 0 secara atomik agar tidak bisa diklaim 2x.
- * - Jika tidak ada: kembalikan { success: true, diamond: 0 }.
+ * - Menyinkronkan antrean `pending_diamonds` (bila ada transaksi yang masuk sebelum
+ *   profil siap) langsung ke `profiles.diamond` di Supabase secara atomik.
+ * - Mengembalikan saldo `balance` terbaru dari tabel `profiles` serta `newlyCredited`
+ *   (jumlah Diamond baru dari Saweria yang belum pernah dinotifikasikan ke UI).
  */
 
-const { popPendingDiamond } = require("./_diamond-store");
+const { syncAndClaimDiamonds } = require("./_diamond-store");
+
+let emitMetric = () => {};
+try {
+  const vf = require("@vercel/functions");
+  if (typeof vf.metric === "function") emitMetric = vf.metric;
+} catch (_) {}
 
 const PLAYER_ID_VALID = /^PL-[A-Z0-9]{6}$/i;
 
 module.exports = async (req, res) => {
+  const startedAt = performance.now();
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   res.setHeader("Cache-Control", "no-store, max-age=0");
 
@@ -33,25 +41,41 @@ module.exports = async (req, res) => {
   }
 
   try {
-    const result = await popPendingDiamond(rawId);
+    const result = await syncAndClaimDiamonds(rawId);
+    emitMetric("diamond_claim.checked", 1, {
+      outcome: result.newlyCredited > 0 ? "credited" : "no_new",
+    });
+
     return res.status(200).json({
       success: true,
+      configured: true,
+      found: result.found,
       playerId: rawId,
-      diamond: result.diamond,
+      balance: result.balance,
+      newlyCredited: result.newlyCredited,
+      // `diamond` dipertahankan sebagai jumlah baru yang masuk agar kompatibel dengan toast klaim
+      diamond: result.newlyCredited,
     });
   } catch (err) {
     if (err?.code === "STORE_NOT_CONFIGURED") {
+      emitMetric("diamond_claim.checked", 1, { outcome: "unconfigured" });
       return res.status(200).json({
         success: true,
         playerId: rawId,
+        balance: null,
+        newlyCredited: 0,
         diamond: 0,
         configured: false,
       });
     }
+    emitMetric("diamond_claim.checked", 1, { outcome: "error" });
+    console.error("[claim-diamond] Error:", err);
     return res.status(500).json({
       success: false,
       diamond: 0,
-      error: err?.message || "Gagal memeriksa saldo pending Diamond.",
+      error: err?.message || "Gagal memeriksa saldo Diamond dari Supabase.",
     });
+  } finally {
+    emitMetric("diamond_claim.duration_ms", performance.now() - startedAt);
   }
 };

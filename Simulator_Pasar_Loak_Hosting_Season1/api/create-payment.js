@@ -15,27 +15,27 @@
 const PAKET_MAP = {
   pemula: {
     id: "pemula",
-    name: "Paket Pemula (150 Diamond)",
+    name: "Paket Pemula (50 Diamond)",
     price: 5000,
-    diamond: 150,
+    diamond: 50,
     bonus: 0,
-    total: 150,
+    total: 50,
   },
   laris: {
     id: "laris",
-    name: "Paket Paling Laris (300 + 45 Bonus Diamond)",
+    name: "Paket Paling Laris (100 + 70 Bonus Diamond)",
     price: 10000,
-    diamond: 300,
-    bonus: 45,
-    total: 345,
+    diamond: 100,
+    bonus: 70,
+    total: 170,
   },
   juragan: {
     id: "juragan",
-    name: "Paket Juragan Antik (600 + 100 Bonus Diamond)",
+    name: "Paket Juragan Antik (200 + 200 Bonus Diamond)",
     price: 20000,
-    diamond: 600,
-    bonus: 100,
-    total: 700,
+    diamond: 200,
+    bonus: 200,
+    total: 400,
   },
 };
 

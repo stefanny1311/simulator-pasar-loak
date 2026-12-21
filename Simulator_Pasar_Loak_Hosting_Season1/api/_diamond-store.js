@@ -1,234 +1,272 @@
 /**
- * SIMULATOR PASAR LOAK — PENYIMPANAN SALDO PENDING DIAMOND (api/_diamond-store.js)
- * -------------------------------------------------------------------------------
- * Modul internal (prefix `_` tidak dipublikasikan sebagai endpoint oleh Vercel).
- * Mendukung 2 jenis penyimpanan persisten tanpa state memori:
- *   1. Upstash Redis / Vercel KV (REST API) — via env:
- *      - UPSTASH_REDIS_REST_URL & UPSTASH_REDIS_REST_TOKEN
- *      - atau KV_REST_API_URL & KV_REST_API_TOKEN
- *   2. PostgreSQL / Supabase / Neon (via `pg` di package.json) — via env:
- *      - DATABASE_URL / POSTGRES_URL / POSTGRES_PRISMA_URL / SUPABASE_DB_URL
+ * SIMULATOR PASAR LOAK — SUPABASE ADMIN DIAMOND STORE (api/_diamond-store.js)
+ * ---------------------------------------------------------------------------
+ * Modul server-only (prefix `_` tidak diekspos sebagai route publik oleh Vercel).
+ * Menggunakan SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY untuk:
+ *   1. Menambahkan Diamond langsung ke tabel `profiles` berdasarkan `player_id` (PL-XXXXXX)
+ *      dan mencatat transaksi secara idempoten di tabel `pending_diamonds`.
+ *   2. Menyinkronkan & membaca saldo `diamond` terbaru dari tabel `profiles`.
  */
 
-let pgPool = null;
-let pgSchemaPromise = null;
+const { createClient } = require("@supabase/supabase-js");
 
-function getRedisConfig() {
-  const url = (process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL || "").trim().replace(/\/+$/, "");
-  const token = (process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN || "").trim();
-  if (url && token) return { url, token };
-  return null;
-}
+let cachedAdmin = null;
 
-function getPgConnString() {
-  return (
-    process.env.DATABASE_URL ||
-    process.env.POSTGRES_URL ||
-    process.env.POSTGRES_PRISMA_URL ||
-    process.env.SUPABASE_DB_URL ||
+function getSupabaseAdminConfig() {
+  const url = (
+    process.env.SUPABASE_URL ||
+    process.env.NEXT_PUBLIC_SUPABASE_URL ||
     ""
   ).trim();
+  const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+  if (!url || !serviceRoleKey) return null;
+  return { url, serviceRoleKey };
 }
 
-function getBackendMode() {
-  if (getRedisConfig()) return "redis";
-  if (getPgConnString()) return "postgres";
-  return null;
-}
-
-async function redisExec(commandArgs) {
-  const cfg = getRedisConfig();
-  if (!cfg) throw new Error("Redis REST env belum dikonfigurasi.");
-  const resp = await fetch(cfg.url, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${cfg.token}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(commandArgs),
-  });
-  const data = await resp.json().catch(() => ({}));
-  if (!resp.ok || data.error) {
-    throw new Error(data.error || `Redis HTTP ${resp.status}`);
+function getSupabaseAdmin() {
+  const cfg = getSupabaseAdminConfig();
+  if (!cfg) {
+    const err = new Error(
+      "SUPABASE_URL dan SUPABASE_SERVICE_ROLE_KEY belum dikonfigurasi di Vercel Environment Variables."
+    );
+    err.code = "STORE_NOT_CONFIGURED";
+    throw err;
   }
-  return data.result;
-}
-
-function getPgPool() {
-  if (pgPool) return pgPool;
-  const connectionString = getPgConnString();
-  if (!connectionString) return null;
-  const { Pool } = require("pg");
-  const isLocal = /localhost|127\.0\.0\.1/.test(connectionString);
-  pgPool = new Pool({
-    connectionString,
-    max: 3,
-    idleTimeoutMillis: 15000,
-    connectionTimeoutMillis: 8000,
-    ssl: isLocal ? false : { rejectUnauthorized: false },
-  });
-  return pgPool;
-}
-
-async function ensurePgSchema(db) {
-  if (!pgSchemaPromise) {
-    pgSchemaPromise = (async () => {
-      await db.query(`
-        CREATE TABLE IF NOT EXISTS diamond_pending (
-          player_id TEXT PRIMARY KEY,
-          pending_diamond INTEGER NOT NULL DEFAULT 0,
-          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        );
-      `);
-      await db.query(`
-        CREATE TABLE IF NOT EXISTS diamond_tx (
-          tx_id TEXT PRIMARY KEY,
-          player_id TEXT NOT NULL,
-          amount_raw INTEGER NOT NULL DEFAULT 0,
-          diamond INTEGER NOT NULL DEFAULT 0,
-          donator_name TEXT,
-          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        );
-      `);
-    })().catch((err) => {
-      pgSchemaPromise = null;
-      throw err;
+  if (!cachedAdmin) {
+    cachedAdmin = createClient(cfg.url, cfg.serviceRoleKey, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+      },
     });
   }
-  return pgSchemaPromise;
+  return cachedAdmin;
 }
 
 /**
- * Menambahkan saldo pending Diamond secara atomik & idempoten.
- * @param {string} playerId format PL-XXXXXX (uppercase)
- * @param {number} diamondJumlah jumlah Diamond yang ditambahkan
- * @param {object} meta { txId, amountRaw, donatorName }
- * @returns {Promise<{ added: boolean, duplicate?: boolean, pending?: number, backend: string }>}
+ * Menambahkan Diamond langsung ke tabel `profiles` berdasarkan `player_id` (PL-XXXXXX)
+ * dan mencatat log transaksi anti-duplikat di `pending_diamonds`.
  */
-async function addPendingDiamond(playerId, diamondJumlah, meta = {}) {
+async function creditSaweriaDiamond(playerId, diamondJumlah, meta = {}) {
   const pid = String(playerId || "").trim().toUpperCase();
   const amount = Math.floor(Number(diamondJumlah) || 0);
-  const txId = meta.txId ? String(meta.txId).trim() : "";
+  const txId = meta.txId ? String(meta.txId).trim() : null;
   const amountRaw = Math.floor(Number(meta.amountRaw) || 0);
-  const donatorName = meta.donatorName ? String(meta.donatorName).slice(0, 80) : null;
+  const donatorName = meta.donatorName ? String(meta.donatorName).slice(0, 100) : "Anonim";
+  const message = meta.message ? String(meta.message).slice(0, 300) : "";
 
-  const mode = getBackendMode();
-  if (!mode) {
-    const err = new Error(
-      "Database pending Diamond belum dikonfigurasi. Isi UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN (atau DATABASE_URL PostgreSQL/Supabase) di Vercel Environment Variables."
-    );
-    err.code = "STORE_NOT_CONFIGURED";
-    throw err;
+  if (!pid || amount <= 0) {
+    throw new Error("Parameter playerId atau jumlah Diamond tidak valid.");
   }
 
-  if (mode === "redis") {
-    if (txId) {
-      // Cegah duplikasi webhook Saweria untuk transaksi yang sama (TTL 7 hari)
-      const locked = await redisExec(["SET", `diamond:tx:${txId}`, "1", "NX", "EX", "604800"]);
-      if (locked !== "OK") {
-        return { added: false, duplicate: true, backend: "redis" };
-      }
-    }
-    const newTotal = await redisExec(["INCRBY", `diamond:pending:${pid}`, String(amount)]);
-    return { added: true, duplicate: false, pending: Number(newTotal) || amount, backend: "redis" };
-  }
+  const supabase = getSupabaseAdmin();
 
-  // PostgreSQL / Supabase / Neon
-  const db = getPgPool();
-  await ensurePgSchema(db);
-  const client = await db.connect();
-  try {
-    await client.query("BEGIN");
-    if (txId) {
-      const txRes = await client.query(
-        `INSERT INTO diamond_tx (tx_id, player_id, amount_raw, diamond, donator_name)
-         VALUES ($1, $2, $3, $4, $5)
-         ON CONFLICT (tx_id) DO NOTHING
-         RETURNING tx_id`,
-        [txId, pid, amountRaw, amount, donatorName]
-      );
-      if (txRes.rowCount === 0) {
-        await client.query("COMMIT");
-        return { added: false, duplicate: true, backend: "postgres" };
-      }
-    }
-    const upRes = await client.query(
-      `INSERT INTO diamond_pending (player_id, pending_diamond, updated_at)
-       VALUES ($1, $2, NOW())
-       ON CONFLICT (player_id) DO UPDATE
-       SET pending_diamond = diamond_pending.pending_diamond + EXCLUDED.pending_diamond,
-           updated_at = NOW()
-       RETURNING pending_diamond`,
-      [pid, amount]
-    );
-    await client.query("COMMIT");
+  // Jalur utama: panggil RPC atomik di PostgreSQL (supabase_schema.sql)
+  const rpcRes = await supabase.rpc("credit_saweria_diamond", {
+    p_player_id: pid,
+    p_diamond: amount,
+    p_tx_id: txId,
+    p_amount_raw: amountRaw,
+    p_donator_name: donatorName,
+    p_message: message,
+  });
+
+  if (!rpcRes.error && rpcRes.data) {
+    const d = rpcRes.data;
     return {
-      added: true,
-      duplicate: false,
-      pending: Number(upRes.rows[0]?.pending_diamond) || amount,
-      backend: "postgres",
+      added: !d.duplicate,
+      duplicate: Boolean(d.duplicate),
+      profileFound: Boolean(d.profile_found),
+      credited: Number(d.credited) || 0,
+      balance: d.balance !== null && d.balance !== undefined ? Number(d.balance) : null,
+      backend: "supabase-rpc",
     };
-  } catch (err) {
-    await client.query("ROLLBACK").catch(() => {});
-    throw err;
-  } finally {
-    client.release();
   }
+
+  // Fallback jika fungsi RPC belum dibuat (hanya tabel profiles & pending_diamonds):
+  if (txId) {
+    const { data: existingTx } = await supabase
+      .from("pending_diamonds")
+      .select("id")
+      .eq("tx_id", txId)
+      .maybeSingle();
+    if (existingTx) {
+      const { data: curProf } = await supabase
+        .from("profiles")
+        .select("diamond")
+        .eq("player_id", pid)
+        .maybeSingle();
+      return {
+        added: false,
+        duplicate: true,
+        profileFound: Boolean(curProf),
+        credited: 0,
+        balance: curProf ? Number(curProf.diamond) || 0 : null,
+        backend: "supabase-table",
+      };
+    }
+  }
+
+  const { data: profile, error: profErr } = await supabase
+    .from("profiles")
+    .select("id, diamond")
+    .eq("player_id", pid)
+    .maybeSingle();
+
+  if (profErr) {
+    throw new Error(`Gagal mencari profil ${pid}: ${profErr.message}`);
+  }
+
+  let newBalance = null;
+  let creditedToProfile = false;
+
+  if (profile) {
+    newBalance = Math.max(0, (Number(profile.diamond) || 0) + amount);
+    const { data: updated, error: updErr } = await supabase
+      .from("profiles")
+      .update({
+        diamond: newBalance,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", profile.id)
+      .select("diamond")
+      .single();
+
+    if (updErr) {
+      throw new Error(`Gagal mengupdate saldo Diamond profil ${pid}: ${updErr.message}`);
+    }
+    newBalance = Number(updated?.diamond ?? newBalance);
+    creditedToProfile = true;
+  }
+
+  const { error: insErr } = await supabase.from("pending_diamonds").insert({
+    tx_id: txId || null,
+    player_id: pid,
+    amount_raw: amountRaw,
+    diamond: amount,
+    donator_name: donatorName,
+    message,
+    credited_to_profile: creditedToProfile,
+    notified: false,
+    claimed_at: creditedToProfile ? new Date().toISOString() : null,
+  });
+
+  if (insErr && insErr.code === "23505") {
+    return {
+      added: false,
+      duplicate: true,
+      profileFound: Boolean(profile),
+      credited: 0,
+      balance: newBalance,
+      backend: "supabase-table",
+    };
+  }
+
+  return {
+    added: true,
+    duplicate: false,
+    profileFound: creditedToProfile,
+    credited: amount,
+    balance: newBalance,
+    backend: "supabase-table",
+  };
 }
 
 /**
- * Mengambil seluruh saldo pending Diamond lalu mereset ke 0 secara atomik.
- * @param {string} playerId format PL-XXXXXX (uppercase)
- * @returns {Promise<{ diamond: number, backend: string }>}
+ * Menyinkronkan antrean `pending_diamonds` (jika ada) dan mengembalikan
+ * saldo `diamond` terkini langsung dari tabel `profiles` di Supabase.
  */
-async function popPendingDiamond(playerId) {
+async function syncAndClaimDiamonds(playerId) {
   const pid = String(playerId || "").trim().toUpperCase();
-  const mode = getBackendMode();
-  if (!mode) {
-    const err = new Error("Database pending Diamond belum dikonfigurasi.");
-    err.code = "STORE_NOT_CONFIGURED";
-    throw err;
+  const supabase = getSupabaseAdmin();
+
+  const rpcRes = await supabase.rpc("sync_and_claim_diamonds", {
+    p_player_id: pid,
+  });
+
+  if (!rpcRes.error && rpcRes.data) {
+    const d = rpcRes.data;
+    return {
+      found: Boolean(d.found),
+      playerId: pid,
+      balance: Math.max(0, Math.floor(Number(d.balance) || 0)),
+      newlyCredited: Math.max(0, Math.floor(Number(d.newly_credited) || 0)),
+      backend: "supabase-rpc",
+    };
   }
 
-  if (mode === "redis") {
-    const key = `diamond:pending:${pid}`;
-    let raw;
-    try {
-      raw = await redisExec(["GETDEL", key]);
-    } catch (_) {
-      raw = await redisExec(["GET", key]);
-      if (raw && Number(raw) > 0) {
-        await redisExec(["DEL", key]);
-      }
+  // Fallback query langsung ke tabel
+  const { data: profile, error: profErr } = await supabase
+    .from("profiles")
+    .select("id, diamond")
+    .eq("player_id", pid)
+    .maybeSingle();
+
+  if (profErr) {
+    throw new Error(`Gagal membaca profil ${pid}: ${profErr.message}`);
+  }
+  if (!profile) {
+    return { found: false, playerId: pid, balance: 0, newlyCredited: 0, backend: "supabase-table" };
+  }
+
+  let currentBalance = Math.max(0, Math.floor(Number(profile.diamond) || 0));
+
+  const { data: uncreditedRows } = await supabase
+    .from("pending_diamonds")
+    .select("id, diamond")
+    .eq("player_id", pid)
+    .eq("credited_to_profile", false);
+
+  if (Array.isArray(uncreditedRows) && uncreditedRows.length > 0) {
+    const addSum = uncreditedRows.reduce((acc, r) => acc + Math.max(0, Number(r.diamond) || 0), 0);
+    const ids = uncreditedRows.map((r) => r.id);
+    await supabase
+      .from("pending_diamonds")
+      .update({ credited_to_profile: true, claimed_at: new Date().toISOString() })
+      .in("id", ids);
+
+    if (addSum > 0) {
+      currentBalance += addSum;
+      const { data: upd } = await supabase
+        .from("profiles")
+        .update({ diamond: currentBalance, updated_at: new Date().toISOString() })
+        .eq("id", profile.id)
+        .select("diamond")
+        .single();
+      if (upd) currentBalance = Math.max(0, Math.floor(Number(upd.diamond) || 0));
     }
-    const diamond = Math.max(0, Math.floor(Number(raw) || 0));
-    return { diamond, backend: "redis" };
   }
 
-  const db = getPgPool();
-  await ensurePgSchema(db);
-  const res = await db.query(
-    `WITH prev AS (
-       SELECT player_id, pending_diamond
-       FROM diamond_pending
-       WHERE player_id = $1 AND pending_diamond > 0
-       FOR UPDATE
-     ),
-     cleared AS (
-       UPDATE diamond_pending dp
-       SET pending_diamond = 0, updated_at = NOW()
-       FROM prev
-       WHERE dp.player_id = prev.player_id
-     )
-     SELECT pending_diamond FROM prev`,
-    [pid]
-  );
-  const diamond = Math.max(0, Math.floor(Number(res.rows[0]?.pending_diamond) || 0));
-  return { diamond, backend: "postgres" };
+  const { data: unnotifiedRows } = await supabase
+    .from("pending_diamonds")
+    .select("id, diamond")
+    .eq("player_id", pid)
+    .eq("credited_to_profile", true)
+    .eq("notified", false);
+
+  let newlyCredited = 0;
+  if (Array.isArray(unnotifiedRows) && unnotifiedRows.length > 0) {
+    newlyCredited = unnotifiedRows.reduce((acc, r) => acc + Math.max(0, Number(r.diamond) || 0), 0);
+    const ids = unnotifiedRows.map((r) => r.id);
+    await supabase
+      .from("pending_diamonds")
+      .update({ notified: true })
+      .in("id", ids);
+  }
+
+  return {
+    found: true,
+    playerId: pid,
+    balance: currentBalance,
+    newlyCredited,
+    backend: "supabase-table",
+  };
 }
 
 module.exports = {
-  getBackendMode,
-  addPendingDiamond,
-  popPendingDiamond,
+  getSupabaseAdminConfig,
+  getSupabaseAdmin,
+  creditSaweriaDiamond,
+  syncAndClaimDiamonds,
 };

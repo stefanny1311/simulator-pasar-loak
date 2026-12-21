@@ -13,7 +13,7 @@ window.Loak.DATA = (() => {
     SAVE_VERSION: 2,
     UANG_AWAL: 400000,
     UTANG_AWAL: 10000000, // Target utama Season 1: Rp10 juta
-    DIAMOND_AWAL: 10,     // Bonus pemula mata uang premium
+    DIAMOND_AWAL: 0,      // Saldo awal Diamond sesuai default tabel profiles Supabase
     IKLAN_PER_DIAMOND: 5, // 5 iklan = +1 Diamond
     ENERGI_AWAL: 16,
     KAPASITAS_STOK_AWAL: 8,
@@ -470,15 +470,15 @@ window.Loak.DATA = (() => {
     woman: "assets/npc_woman.jpg",
   };
 
-  // --- Sistem Mata Uang Premium "Diamond" (Kurs dasar: 3 Diamond = Rp100) ---
+  // --- Sistem Mata Uang Premium "Diamond" (Rp5.000 = 50 DM, Rp10.000 = 170 DM, Rp20.000 = 400 DM) ---
   const PAKET_DIAMOND = [
     {
       paketId: "pemula",
       nama: "Paket Pemula",
       ikon: "💎",
-      diamond: 150,
+      diamond: 50,
       bonus: 0,
-      total: 150,
+      total: 50,
       harga: 5000,
       badge: "",
       ket: "Cocok untuk coba-coba boost energi & refresh lapak.",
@@ -487,23 +487,23 @@ window.Loak.DATA = (() => {
       paketId: "laris",
       nama: "Paling Laris",
       ikon: "💠",
-      diamond: 300,
-      bonus: 45,
-      total: 345,
+      diamond: 100,
+      bonus: 70,
+      total: 170,
       harga: 10000,
       badge: "PALING LARIS",
-      ket: "Hemat & favorit juragan! Bonus +45 Diamond gratis.",
+      ket: "Hemat & favorit juragan! Bonus +70 Diamond gratis.",
     },
     {
       paketId: "juragan",
       nama: "Juragan Antik",
       ikon: "👑",
-      diamond: 600,
-      bonus: 100,
-      total: 700,
+      diamond: 200,
+      bonus: 200,
+      total: 400,
       harga: 20000,
       badge: "NILAI TERBAIK",
-      ket: "Stok melimpah untuk ekspansi cepat & berburu barang langka.",
+      ket: "Stok melimpah untuk ekspansi cepat & berburu barang langka! Bonus +200 DM.",
     },
   ];
 
