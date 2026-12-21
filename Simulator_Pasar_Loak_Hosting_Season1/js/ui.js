@@ -309,11 +309,24 @@
       <circle cx="18" cy="22" r="1.6" fill="#3b200e"/>
     </svg>`;
 
+    const rawNamaPasar = String(state.namaPasar || "").replace(/\s+/g, " ").trim();
+    const brandDisplay = rawNamaPasar || "SIMULATOR PASAR LOAK";
+    const brandLinesHtml = (() => {
+      if (!rawNamaPasar) return `<span>SIMULATOR</span><span>PASAR LOAK</span>`;
+      const upper = rawNamaPasar.toUpperCase();
+      const words = upper.split(" ").filter(Boolean);
+      if (words.length <= 1) return `<span>${esc(upper)}</span>`;
+      const splitIdx = Math.ceil(words.length / 2);
+      const line1 = words.slice(0, splitIdx).join(" ");
+      const line2 = words.slice(splitIdx).join(" ");
+      return `<span>${esc(line1)}</span><span>${esc(line2)}</span>`;
+    })();
+
     $("topLeft").innerHTML = `
-      <div class="hud-brand brand-title-txt" title="Simulator Pasar Loak — Barang Antik Sidomulyo">
-        <img src="assets/logo-bar.png" alt="Logo Simulator Pasar Loak" class="hud-brand-logo" />
-        <div class="hud-brand-txt"><span>SIMULATOR</span><span>PASAR LOAK</span></div>
-      </div>
+      <button type="button" class="hud-brand brand-title-txt hud-brand-editable" id="btnEditNamaPasar" title="${esc(brandDisplay)} — Klik untuk mengganti nama pasar">
+        <img src="assets/logo-bar.png" alt="Logo ${esc(brandDisplay)}" class="hud-brand-logo" />
+        <div class="hud-brand-txt">${brandLinesHtml}</div>
+      </button>
       <span class="hud-day-plaque">HARI ${state.hari}</span>
       <div class="hud-clock-box">
         ${watchSvg}
@@ -322,6 +335,10 @@
       </div>
       <button type="button" class="hud-user-leather hud-user-btn" id="btnHudUser">${userInner}</button>
     `;
+    const btnEditPasar = $("btnEditNamaPasar");
+    if (btnEditPasar) {
+      btnEditPasar.onclick = () => openUbahNamaPasarOverlay();
+    }
     const hudUserBtn = $("btnHudUser");
     if (hudUserBtn) {
       hudUserBtn.onclick = () => {
@@ -770,8 +787,8 @@
       body: `<ul class="tut-list">
           <li><b>🌅 Pasar Subuh (Lv.1 • Gratis, ⚡1):</b> Murah dan acak. Cocok untuk pemula, sesekali ada barang bagus.</li>
           <li><b>🏡 Garage Sale (Terbuka Lv.5 • Gratis, ⚡1):</b> Penjual awam soal harga — peluang untung besar, stok sedikit.</li>
-          <li><b>📦 Gudang Pailit (Terbuka Lv.10 • ${E.formatRp(D.SUMBER.gudang_pailit.hargaKotak)}, ⚡1):</b> <i>Kotak Misteri</i> berisi 3 barang tertutup (butuh 3 slot stok kosong). Isinya baru terlihat setelah dibeli!</li>
-          <li><b>🚚 Pengepul Darto (Terbuka Lv.15 • Tiket ${E.formatRp(D.SUMBER.pengepul.biayaMasuk)}, ⚡1):</b> Peluang barang <b>Langka/Epik/Legendaris</b> tinggi, tapi penjual paham harga dan sulit ditawar.</li>
+          <li><b>🚚 Pengepul Darto (Terbuka Lv.${D.SUMBER.pengepul.minLevel} • Tiket ${E.formatRp(D.SUMBER.pengepul.biayaMasuk)}, ⚡1):</b> Peluang barang <b>Langka/Epik/Legendaris</b> tinggi, tapi penjual paham harga dan sulit ditawar.</li>
+          <li><b>📦 Gudang Pailit (Terbuka Lv.${D.SUMBER.gudang_pailit.minLevel} • ${E.formatRp(D.SUMBER.gudang_pailit.hargaKotak)}, ⚡1):</b> <i>Kotak Misteri</i> berisi 3 barang tertutup (butuh 3 slot stok kosong). Isinya baru terlihat setelah dibeli!</li>
         </ul>`,
     },
     {
@@ -1852,6 +1869,72 @@
       }
       showToast(res.pesan);
       openEtalaseOverlay();
+    };
+  }
+
+  function openUbahNamaPasarOverlay() {
+    const curPasar = String(state.namaPasar || "").trim();
+    showOverlay(`
+      <div class="comic-card card-md shop-modal" style="width:min(440px,94vw)">
+        <div class="shop-head">
+          <h2 class="shop-title">🏷️ Ganti Nama Pasar</h2>
+          <button class="shop-close-btn" id="btnPasarCancelTop">✕ Tutup</button>
+        </div>
+        <div class="shop-body">
+          <form id="renamePasarForm" style="display:flex;flex-direction:column;gap:10px">
+            <label for="inpNamaPasar" style="font-size:0.86rem;font-weight:800;color:#3b2410">
+              Nama Pasar di Header Atas (maks. 28 karakter):
+            </label>
+            <input
+              type="text"
+              id="inpNamaPasar"
+              class="et-rename-input"
+              maxlength="28"
+              value="${esc(curPasar)}"
+              placeholder="SIMULATOR PASAR LOAK"
+              autocomplete="off"
+            />
+            <div id="renamePasarMsg" class="dm-feedback err" style="display:none"></div>
+            <div style="font-size:0.75rem;color:#6e5235">
+              Kosongkan lalu klik <b>Simpan</b> (atau klik <b>Default</b>) jika ingin tetap memakai <b>SIMULATOR PASAR LOAK</b>.
+            </div>
+            <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:4px">
+              <button type="button" class="btn-sm" id="btnPasarDefault">↺ Default</button>
+              <button type="button" class="btn-sm" id="btnPasarCancel">Batal</button>
+              <button type="submit" class="btn-sm primary">💾 Simpan</button>
+            </div>
+          </form>
+        </div>
+      </div>`, "pasar-rename");
+
+    const inp = $("inpNamaPasar");
+    if (inp) {
+      inp.focus();
+      inp.select();
+    }
+    const close = () => closeOverlay();
+    $("btnPasarCancelTop").onclick = close;
+    $("btnPasarCancel").onclick = close;
+    $("btnPasarDefault").onclick = () => {
+      const res = E.ubahNamaPasar(state, "");
+      renderTopBar();
+      closeOverlay();
+      showToast(res.pesan);
+    };
+    $("renamePasarForm").onsubmit = (e) => {
+      e.preventDefault();
+      const res = E.ubahNamaPasar(state, inp?.value || "");
+      if (!res.ok) {
+        const msg = $("renamePasarMsg");
+        if (msg) {
+          msg.textContent = res.pesan;
+          msg.style.display = "block";
+        }
+        return;
+      }
+      renderTopBar();
+      closeOverlay();
+      showToast(res.pesan);
     };
   }
 

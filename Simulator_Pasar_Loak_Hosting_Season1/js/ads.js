@@ -74,6 +74,7 @@ window.Loak.Ads = (() => {
   const POPUP_SCRIPT_FALLBACK = "https://bauval.org/14/4df68f468c1f32056176984055a76b3a";
   const LAST_AD_KEY = "loak_last_ad_at";
   let popupTimerId = null;
+  let popupFiredThisCycle = false;
 
   function getIntervalMs() {
     const min = Number(window.Loak.DATA?.CONFIG?.AD_INTERVAL_MIN) || 7;
@@ -92,7 +93,8 @@ window.Loak.Ads = (() => {
     }
   })();
 
-  function triggerPopupAdScript() {
+  function triggerPopupAdScript(force = false) {
+    if (!force && popupFiredThisCycle) return false;
     if (window.location?.protocol === "file:") return false;
     const baseUrl = window.Loak.DATA?.CONFIG?.POPUP_AD_SCRIPT_URL || POPUP_SCRIPT_FALLBACK;
     if (!baseUrl || typeof document === "undefined" || !document.head) return false;
@@ -105,6 +107,7 @@ window.Loak.Ads = (() => {
       s.async = true;
       s.src = `${baseUrl}?t=${Date.now()}`;
       document.head.appendChild(s);
+      popupFiredThisCycle = true;
       return true;
     } catch (_) {
       return false;
@@ -118,13 +121,17 @@ window.Loak.Ads = (() => {
     }
     const delay = Math.max(1000, msUntilNextAd());
     popupTimerId = setTimeout(() => {
-      triggerPopupAdScript();
-      resetAdTimer();
+      if (!popupFiredThisCycle) {
+        triggerPopupAdScript();
+      }
+      // Jangan reset lastAdAt di sini agar UI (openSponsorAdOverlay) tetap tahu
+      // bahwa iklan 7 menit sudah waktunya tampil saat pemain kembali ke peta.
     }, delay);
   }
 
   function resetAdTimer() {
     lastAdAt = Date.now();
+    popupFiredThisCycle = false;
     try { sessionStorage.setItem(LAST_AD_KEY, String(lastAdAt)); } catch (_) {}
     scheduleNextPopup();
   }

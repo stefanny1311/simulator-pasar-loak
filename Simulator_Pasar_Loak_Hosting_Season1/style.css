@@ -3829,24 +3829,39 @@ kbd {
   .hud-xp-bar { min-width: 0; width: 100%; height: 4px; }
   .hud-rep-rank { font-size: 0.56rem; padding: 1px 4px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-  /* Semua Modal & Menu Utama proporsional di HP */
+  /* Semua Modal, Tabel & Menu Utama proporsional di HP (header & tombol ✕ Tutup tidak pernah ketutupan HUD atas) */
   .overlay {
-    padding: 8px 8px 14px !important;
-    align-items: center;
+    padding: 8px 8px 12px !important;
+    align-items: flex-start !important;
+    justify-content: center;
   }
   .comic-card,
   .menu-card,
   .card-md,
   .card-wide,
   .card-bengkel,
-  .et-cabinet {
+  .et-cabinet,
+  .overlay > div:not(.dual-layout):not(.eval-scene) {
     width: calc(100vw - 16px) !important;
     max-width: calc(100vw - 16px) !important;
-    max-height: calc(100dvh - 96px) !important;
+    max-height: 100% !important;
   }
-  .comic-head h2 { font-size: 1.02rem; }
-  .comic-head h3 { font-size: 0.94rem; }
-  .comic-body { padding: 11px; font-size: 0.86rem; }
+  .dual-layout .comic-card {
+    max-height: none !important;
+  }
+  .comic-head {
+    padding: 8px 11px !important;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .comic-head h2 { font-size: 0.94rem; }
+  .comic-head h3 { font-size: 0.88rem; }
+  .shop-close-btn {
+    padding: 4px 10px !important;
+    font-size: 0.78rem !important;
+    flex-shrink: 0;
+  }
+  .comic-body { padding: 10px; font-size: 0.84rem; }
   .choice-btn {
     padding: 9px 12px;
     font-size: 0.86rem;
@@ -3925,6 +3940,23 @@ kbd {
 
 
 /* Kontrol Gabungan (D-Pad + Mini Hint + Tombol Tutup ✕ + Tombol 🎮) */
+.hud-brand-editable {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  text-align: left;
+  cursor: pointer;
+  transition: filter 0.14s, transform 0.14s;
+}
+.hud-brand-editable:hover {
+  filter: brightness(1.08);
+  transform: translateY(-0.5px);
+}
+.hud-brand-editable:active {
+  transform: translateY(0.5px);
+}
+
 .pad-close-x {
   position: absolute;
   top: -10px;

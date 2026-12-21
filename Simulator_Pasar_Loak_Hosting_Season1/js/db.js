@@ -290,6 +290,7 @@ window.Loak.DB = (() => {
       initialized: Object.keys(serializedSlots).length > 0,
       activeSlot: targetSlot,
       tutorial_done: Boolean(baseCd.tutorial_done),
+      legacy_diamond_migrated: Boolean(baseCd.legacy_diamond_migrated),
       redeemed_codes: Array.from(redeemedSet),
       slots: serializedSlots,
     };
@@ -436,7 +437,7 @@ window.Loak.DB = (() => {
           player_id: candidatePid,
           username: candidateUsername,
           email: user.email || null,
-          diamond: 0,
+          diamond: C.DIAMOND_AWAL ?? 10,
           money: C.UANG_AWAL ?? 400000,
           day: 1,
           company_data: initialCd,
@@ -475,7 +476,6 @@ window.Loak.DB = (() => {
     const hasActiveGuest = isMeaningfulState(guestState);
 
     if (!hasLegacy && !hasActiveGuest && !preferredWarung) {
-      purgeLegacyLocalStorage();
       return { migrated: false };
     }
 
@@ -484,9 +484,19 @@ window.Loak.DB = (() => {
     const mergedSlots = { ...existingSlots };
     let migrated = false;
     let targetActiveSlot = clampSlot(cd.activeSlot || 1);
+    let legacyDiamondMax = 0;
+
+    Object.values(legacySlots).forEach((st) => {
+      const d = Math.max(0, Math.floor(Number(st?.diamond) || 0));
+      if (d > legacyDiamondMax) legacyDiamondMax = d;
+    });
+    if (hasActiveGuest) {
+      const d = Math.max(0, Math.floor(Number(guestState?.diamond) || 0));
+      if (d > legacyDiamondMax) legacyDiamondMax = d;
+    }
 
     if (!hasCloudSaves) {
-      // Akun baru / belum punya progres di Supabase: pindahkan seluruh progres guest & lokal
+      // Akun baru / belum punya progres di Supabase: prioritaskan save lama dari localStorage
       for (const [slotStr, st] of Object.entries(legacySlots)) {
         const sNum = clampSlot(slotStr);
         mergedSlots[sNum] = JSON.parse(JSON.stringify(st));
@@ -497,9 +507,18 @@ window.Loak.DB = (() => {
         if (preferredWarung && copy.namaWarung === "Etalase Kamu") {
           copy.namaWarung = preferredWarung;
         }
-        mergedSlots[1] = copy;
-        targetActiveSlot = 1;
-        migrated = true;
+        // Jangan pernah menimpa slot 1 lama jika sudah ada save dari localStorage!
+        if (!mergedSlots[1]) {
+          mergedSlots[1] = copy;
+          targetActiveSlot = 1;
+          migrated = true;
+        } else {
+          const emptySlotNum = [2, 3].find((n) => !mergedSlots[n]);
+          if (emptySlotNum) {
+            mergedSlots[emptySlotNum] = copy;
+            migrated = true;
+          }
+        }
       } else if (preferredWarung && !mergedSlots[1]) {
         const fresh = E?.createInitialState ? E.createInitialState() : { hari: 1, uang: C.UANG_AWAL ?? 400000 };
         fresh.namaWarung = preferredWarung;
@@ -507,29 +526,51 @@ window.Loak.DB = (() => {
         targetActiveSlot = 1;
         migrated = true;
       }
+      // Pilih slot pertama yang terisi sebagai activeSlot
+      const firstFilled = [1, 2, 3].find((n) => mergedSlots[n]);
+      if (firstFilled) targetActiveSlot = firstFilled;
     } else {
-      // Akun sudah punya save di Supabase: jika user baru saja main sebagai guest di browser,
-      // simpan progres guest tersebut ke slot kosong (jika tersedia) agar tidak hilang.
-      if (hasActiveGuest) {
-        const emptySlotNum = [1, 2, 3].find((n) => !mergedSlots[n]);
-        if (emptySlotNum) {
-          mergedSlots[emptySlotNum] = JSON.parse(JSON.stringify(guestState));
-          targetActiveSlot = emptySlotNum;
-          migrated = true;
-        }
-      }
+      // Akun sudah punya save di Supabase: masukkan save lama & guest ke slot kosong tanpa menimpa
       if (hasLegacy) {
         for (const [slotStr, st] of Object.entries(legacySlots)) {
           const sNum = clampSlot(slotStr);
           if (!mergedSlots[sNum]) {
             mergedSlots[sNum] = JSON.parse(JSON.stringify(st));
             migrated = true;
+          } else {
+            const emptySlotNum = [1, 2, 3].find((n) => !mergedSlots[n]);
+            if (emptySlotNum) {
+              mergedSlots[emptySlotNum] = JSON.parse(JSON.stringify(st));
+              migrated = true;
+            }
           }
+        }
+      }
+      if (hasActiveGuest) {
+        const emptySlotNum = [1, 2, 3].find((n) => !mergedSlots[n]);
+        if (emptySlotNum) {
+          mergedSlots[emptySlotNum] = JSON.parse(JSON.stringify(guestState));
+          migrated = true;
         }
       }
     }
 
-    purgeLegacyLocalStorage();
+    if (!migrated && legacyDiamondMax <= 0) {
+      return { migrated: false };
+    }
+
+    // Pulihkan saldo Diamond lama dari localStorage (1x per akun melalui RPC resmi)
+    if (legacyDiamondMax > 0 && !cd.legacy_diamond_migrated) {
+      try {
+        const { data: dmRes } = await supabase.rpc("migrate_legacy_diamond", {
+          p_amount: legacyDiamondMax,
+        });
+        if (dmRes?.ok && typeof dmRes.diamond === "number") {
+          profileRow.diamond = dmRes.diamond;
+          cd.legacy_diamond_migrated = true;
+        }
+      } catch (_) {}
+    }
 
     if (!migrated) {
       return { migrated: false };
@@ -553,6 +594,8 @@ window.Loak.DB = (() => {
       .single();
 
     if (!error && updated) {
+      // Hapus localStorage lama HANYA setelah data benar-benar tersimpan di Supabase!
+      purgeLegacyLocalStorage();
       applyProfileRow(updated);
       setSyncState("saved");
       notify();

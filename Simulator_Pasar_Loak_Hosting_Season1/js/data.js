@@ -13,7 +13,7 @@ window.Loak.DATA = (() => {
     SAVE_VERSION: 2,
     UANG_AWAL: 400000,
     UTANG_AWAL: 10000000, // Target utama Season 1: Rp10 juta
-    DIAMOND_AWAL: 0,      // Saldo awal Diamond sesuai default tabel profiles Supabase
+    DIAMOND_AWAL: 10,     // Saldo awal Diamond untuk pemain baru (sesuai default profiles Supabase)
     IKLAN_PER_DIAMOND: 5, // 5 iklan = +1 Diamond
     ENERGI_AWAL: 16,
     KAPASITAS_STOK_AWAL: 8,
@@ -45,15 +45,14 @@ window.Loak.DATA = (() => {
     aksesoris:  { nama: "Jam & Aksesori", nilaiUmum: 9500,  faktorUmum: 1.02, ikon: "⌚" },
   };
 
-  // Rentang harga tiap rarity sesuai keseimbangan ekonomi:
-  // Level 1–15: Umum (30rb–65rb), Tidak Umum (66rb–120rb), Langka (121rb–180rb)
-  // Level 16–25+: Epik (190rb–340rb), Legendaris (345rb–550rb)
+  // Rentang harga jual (nilai pasar) & harga beli tiap rarity:
+  // Beli: Umum (8rb–25rb), Tidak Umum (26rb–50rb), Langka (50rb–125rb), Epik (126rb–155rb), Legendaris (156rb–222rb)
   const RARITY = {
-    umum:       { nama: "Umum",       bobot: 62, warna: "#6b7280", hargaMin: 30000,   hargaMaks: 65000 },
-    tidak_umum: { nama: "Tidak Umum", bobot: 27, warna: "#2563eb", hargaMin: 66000,  hargaMaks: 120000 },
-    langka:     { nama: "Langka",     bobot: 11, warna: "#7c3aed", hargaMin: 121000,  hargaMaks: 180000 },
-    epik:       { nama: "Epik",       bobot: 72, warna: "#d97706", hargaMin: 190000,  hargaMaks: 340000 },
-    legendaris: { nama: "Legendaris", bobot: 28, warna: "#dc2626", hargaMin: 345000, hargaMaks: 550000 },
+    umum:       { nama: "Umum",       bobot: 62, warna: "#6b7280", hargaMin: 30000,   hargaMaks: 65000,  beliMin: 8000,   beliMaks: 25000 },
+    tidak_umum: { nama: "Tidak Umum", bobot: 27, warna: "#2563eb", hargaMin: 66000,   hargaMaks: 120000, beliMin: 26000,  beliMaks: 50000 },
+    langka:     { nama: "Langka",     bobot: 11, warna: "#7c3aed", hargaMin: 121000,  hargaMaks: 180000, beliMin: 50000,  beliMaks: 125000 },
+    epik:       { nama: "Epik",       bobot: 72, warna: "#d97706", hargaMin: 190000,  hargaMaks: 340000, beliMin: 126000, beliMaks: 155000 },
+    legendaris: { nama: "Legendaris", bobot: 28, warna: "#dc2626", hargaMin: 345000,  hargaMaks: 550000, beliMin: 156000, beliMaks: 222000 },
   };
 
   // Atribut tersembunyi yang memengaruhi nilai asli dan bisa memicu lore
@@ -139,7 +138,7 @@ window.Loak.DATA = (() => {
       id: "gudang_pailit",
       nama: "Gudang Pailit (Kotak Misteri)",
       ikon: "📦",
-      minLevel: 10,
+      minLevel: 20,
       biayaMasuk: 0,
       biayaEnergi: 1,
       jumlahBarang: 3,
@@ -148,20 +147,20 @@ window.Loak.DATA = (() => {
       hargaKotak: 65000,
       isMysteryBox: true,
       penjual: { nama: "Pengurus Gudang", pengetahuan: 0.55, faktorKeras: 1.0, kesabaran: 3 },
-      ket: "Beli 1 kotak tertutup berisi 3 barang acak (Lv.10–15: Umum–Langka, Lv.16–25: Epik–Legendaris).",
+      ket: "Terbuka di Lv.20! Beli 1 kotak tertutup berisi 3 barang acak berpeluang Epik–Legendaris.",
     },
     pengepul: {
       id: "pengepul",
       nama: "Pengepul Langganan",
       ikon: "🚚",
-      minLevel: 15,
+      minLevel: 12,
       biayaMasuk: 10000,
       biayaEnergi: 1,
       jumlahBarang: 4,
       bonusLangka: 2.5,
       peluangPalsu: 0.08,
       penjual: { nama: "Bang Darto (Pengepul)", pengetahuan: 0.82, faktorKeras: 0.95, kesabaran: 4 },
-      ket: "Lv.15 peluang Langka tertinggi; mulai Lv.16–25 mengeluarkan Epik & Legendaris terbaik!",
+      ket: "Terbuka di Lv.12! Peluang Langka tertinggi; mulai Lv.16–25 mengeluarkan Epik & Legendaris terbaik!",
     },
   };
 

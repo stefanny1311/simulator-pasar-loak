@@ -46,7 +46,7 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   player_id    TEXT NOT NULL UNIQUE CHECK (player_id ~ '^PL-[A-Z0-9]{6}$'),
   username     TEXT NOT NULL UNIQUE,
   email        TEXT,
-  diamond      INTEGER NOT NULL DEFAULT 0 CHECK (diamond >= 0),
+  diamond      INTEGER NOT NULL DEFAULT 10 CHECK (diamond >= 0),
   money        INTEGER NOT NULL DEFAULT 400000,
   day          INTEGER NOT NULL DEFAULT 1 CHECK (day >= 1),
   company_data JSONB NOT NULL DEFAULT '{}'::jsonb,
@@ -178,7 +178,7 @@ BEGIN
     v_player_id,
     v_username,
     NEW.email,
-    0,
+    10,
     400000,
     1,
     '{}'::jsonb,
@@ -584,6 +584,56 @@ $$;
 
 REVOKE EXECUTE ON FUNCTION public.sync_and_claim_diamonds(TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.sync_and_claim_diamonds(TEXT) TO authenticated, service_role;
+
+-- 7f. Migrasi 1x Saldo Diamond dari Save localStorage Lama ke Supabase
+CREATE OR REPLACE FUNCTION public.migrate_legacy_diamond(p_amount INTEGER)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_uid      UUID := auth.uid();
+  v_profile  public.profiles%ROWTYPE;
+  v_amt      INTEGER := LEAST(GREATEST(COALESCE(p_amount, 0), 0), 500);
+  v_new_bal  INTEGER;
+BEGIN
+  IF v_uid IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'pesan', 'Silakan login terlebih dahulu.');
+  END IF;
+
+  IF v_amt <= 0 THEN
+    RETURN jsonb_build_object('ok', false, 'pesan', 'Tidak ada saldo Diamond lama untuk dimigrasikan.');
+  END IF;
+
+  SELECT * INTO v_profile
+  FROM public.profiles
+  WHERE id = v_uid
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'pesan', 'Profil tidak ditemukan.');
+  END IF;
+
+  IF COALESCE((v_profile.company_data->>'legacy_diamond_migrated')::boolean, false) THEN
+    RETURN jsonb_build_object('ok', true, 'already_migrated', true, 'diamond', v_profile.diamond);
+  END IF;
+
+  PERFORM set_config('loak.trusted_rpc', '1', true);
+
+  UPDATE public.profiles
+  SET diamond = GREATEST(diamond, v_amt),
+      company_data = jsonb_set(COALESCE(company_data, '{}'::jsonb), '{legacy_diamond_migrated}', 'true'::jsonb, true),
+      updated_at = NOW()
+  WHERE id = v_uid
+  RETURNING diamond INTO v_new_bal;
+
+  RETURN jsonb_build_object('ok', true, 'migrated', true, 'diamond', v_new_bal);
+END;
+$$;
+
+REVOKE EXECUTE ON FUNCTION public.migrate_legacy_diamond(INTEGER) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.migrate_legacy_diamond(INTEGER) TO authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
 -- 8. Aktifkan Supabase Realtime untuk tabel public.profiles

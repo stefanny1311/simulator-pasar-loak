@@ -44,6 +44,7 @@ window.Loak.Engine = (() => {
       hari: 1,
       fase: "subuh", // id langkah alur: subuh(1) | pagi(2) | siang(3) | sore(4) | malam(5)
       namaWarung: "Etalase Kamu",
+      namaPasar: "",
       waktuMenit: C.JAM_BUKA_MENIT, // mulai 06:00 WIB (360)
       uang: C.UANG_AWAL,
       utang: C.UTANG_AWAL,
@@ -265,7 +266,7 @@ window.Loak.Engine = (() => {
     if (authedProf && typeof authedProf.diamond === "number") {
       state.diamond = Math.max(0, Math.floor(authedProf.diamond));
     } else if (typeof state.diamond !== "number" || !Number.isFinite(state.diamond) || state.diamond < 0) {
-      state.diamond = C.DIAMOND_AWAL ?? 0;
+      state.diamond = C.DIAMOND_AWAL ?? 10;
     } else {
       state.diamond = Math.floor(state.diamond);
     }
@@ -852,22 +853,43 @@ window.Loak.Engine = (() => {
     return { ok: true, namaWarung: bersih, pesan: `✅ Nama warung berhasil diganti menjadi "${bersih}"!` };
   }
 
+  function ubahNamaPasar(state, rawNama) {
+    const bersih = String(rawNama || "").replace(/\s+/g, " ").trim();
+    if (bersih.length > 28) return { ok: false, pesan: "Nama pasar maksimal 28 karakter." };
+    state.namaPasar = bersih;
+    const tampil = bersih || "SIMULATOR PASAR LOAK";
+    tambahLog(state, `🏷️ Nama pasar diubah menjadi "${tampil}".`);
+    saveGame(state, activeSlot, { immediate: true });
+    return {
+      ok: true,
+      namaPasar: bersih,
+      pesan: bersih
+        ? `✅ Nama pasar berhasil diganti menjadi "${bersih}"!`
+        : `✅ Nama pasar dikembalikan ke default "SIMULATOR PASAR LOAK".`,
+    };
+  }
+
   // --- 4. Tawar-Menawar (Beli) ---
   function mulaiTawar(state, item, sumberId) {
     const sumber = D.SUMBER[sumberId] || D.SUMBER.pasar_subuh;
     const penjual = sumber.penjual;
     const t = D.TEMPLATE_MAP[item.templateId];
+    const rDef = D.RARITY[t.rarity] || D.RARITY.umum;
     const rentang = rentangHargaRarity(t.rarity);
     const nilaiAsli = hitungNilaiAsli(item, state.pasar);
     const nilaiAcuan = Math.round(lerp(t.nilaiDasar, rentang.tengah, 0.4) * (D.KATEGORI[t.kategori]?.faktorUmum ?? 1));
 
-    // Penjual pasar loak membuka harga di dalam rentang rarity dengan ruang untung wajar bagi pedagang
+    // Petakan harga beli tepat ke rentang beliMin–beliMaks per rarity
+    const beliMin = rDef.beliMin ?? rentang.min;
+    const beliMaks = rDef.beliMaks ?? rentang.maks;
+    const spanNilai = Math.max(1, rentang.maks - rentang.min);
+    const persepsiNilai = lerp(nilaiAcuan, nilaiAsli, penjual.pengetahuan);
+    const rasio = clamp((persepsiNilai - rentang.min) / spanNilai, 0, 1);
+
     const diskonLidah = 1 - (state.upgrades?.lidah_emas || 0) * 0.05;
-    const persepsi = lerp(nilaiAcuan, nilaiAsli, penjual.pengetahuan) * 0.80 * diskonLidah;
-    const plafonBeli = Math.max(2000, roundRp(rentang.maks * 0.90));
-    const lantaiBuka = Math.max(1000, roundRp(rentang.min));
-    const hargaAwal = clamp(roundRp(Math.max(persepsi * 1.15, persepsi + 1000)), lantaiBuka, plafonBeli);
-    const hargaMinimal = Math.min(hargaAwal, Math.max(lantaiBuka, roundRp(persepsi * penjual.faktorKeras)));
+    const targetBeli = lerp(beliMin, beliMaks, rasio) * diskonLidah;
+    const hargaAwal = clamp(roundRp(Math.max(targetBeli * 1.08, beliMin)), beliMin, beliMaks);
+    const hargaMinimal = clamp(roundRp(targetBeli * penjual.faktorKeras), beliMin, hargaAwal);
 
     return {
       itemUid: item.uid,
@@ -2002,6 +2024,7 @@ window.Loak.Engine = (() => {
     if (faseMap[parsed.fase]) parsed.fase = faseMap[parsed.fase];
     if (typeof parsed.waktuMenit !== "number") parsed.waktuMenit = C.JAM_BUKA_MENIT;
     if (typeof parsed.namaWarung !== "string" || !parsed.namaWarung.trim()) parsed.namaWarung = "Etalase Kamu";
+    if (typeof parsed.namaPasar !== "string") parsed.namaPasar = "";
     if (typeof parsed.lastRewardedVersion !== "string") parsed.lastRewardedVersion = "";
     if (typeof parsed.hariTanpaCicil !== "number") parsed.hariTanpaCicil = (Math.max(1, parsed.hari || 1) - 1) % C.INTERVAL_CICILAN;
     if (typeof parsed.cicilanPeriodeIni !== "number") parsed.cicilanPeriodeIni = 0;
@@ -2185,7 +2208,7 @@ window.Loak.Engine = (() => {
     hitungNilaiAsli, estimasiNilai,
     rollRarity, generateItem, isSumberTerbuka, bukaSumber,
     inspeksi,
-    ubahNamaWarung,
+    ubahNamaWarung, ubahNamaPasar,
     mulaiTawar, tawar, puraPuraPergi, beriTahuNilaiAsli, selesaikanBeli,
     hitungZonaRestorasi, evaluasiPosisiRestorasi, restorasi,
     taruhEtalase, tarikEtalase, batasHargaJualMaks, hitungPenaltiReputasiHarga, pickPembeli, panggilPelanggan, simulasiPengunjungAcak, simulasiSore,
