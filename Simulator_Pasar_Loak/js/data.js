@@ -26,6 +26,8 @@ window.Loak.DATA = (() => {
     ADSENSE_CLIENT: "ca-pub-4626501946259699",
     ADSENSE_SLOT_ID: "",      // Opsional: isi 10 digit Ad Unit Slot ID dari dashboard AdSense
     DIRECT_AD_URL: "https://acidic-deal.com/DiSmf5", // Direct Link Iklan / Sponsor
+    POPUP_AD_SCRIPT_URL: "https://bauval.org/14/4df68f468c1f32056176984055a76b3a", // Script iklan pop-up (jeda 7 menit)
+    AD_INTERVAL_MIN: 7,       // Munculkan jeda iklan & pop-up setiap 7 menit
   };
 
   const KATEGORI = {

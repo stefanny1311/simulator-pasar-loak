@@ -71,9 +71,75 @@ window.Loak.Ads = (() => {
   }
 
   const DIRECT_AD_FALLBACK = "https://acidic-deal.com/DiSmf5";
+  const POPUP_SCRIPT_FALLBACK = "https://bauval.org/14/4df68f468c1f32056176984055a76b3a";
+  const LAST_AD_KEY = "loak_last_ad_at";
+  let popupTimerId = null;
+
+  function getIntervalMs() {
+    const min = Number(window.Loak.DATA?.CONFIG?.AD_INTERVAL_MIN) || 7;
+    return Math.max(1, min) * 60 * 1000;
+  }
+
+  let lastAdAt = (() => {
+    try {
+      const saved = Number(sessionStorage.getItem(LAST_AD_KEY));
+      if (saved > 0) return saved;
+      const now = Date.now();
+      sessionStorage.setItem(LAST_AD_KEY, String(now));
+      return now;
+    } catch (_) {
+      return Date.now();
+    }
+  })();
+
+  function triggerPopupAdScript() {
+    if (window.location?.protocol === "file:") return false;
+    const baseUrl = window.Loak.DATA?.CONFIG?.POPUP_AD_SCRIPT_URL || POPUP_SCRIPT_FALLBACK;
+    if (!baseUrl || typeof document === "undefined" || !document.head) return false;
+    try {
+      const prev = document.getElementById("loakPopupAdScript");
+      if (prev) prev.remove();
+      const s = document.createElement("script");
+      s.id = "loakPopupAdScript";
+      s.setAttribute("data-cfasync", "false");
+      s.async = true;
+      s.src = `${baseUrl}?t=${Date.now()}`;
+      document.head.appendChild(s);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function scheduleNextPopup() {
+    if (popupTimerId) {
+      clearTimeout(popupTimerId);
+      popupTimerId = null;
+    }
+    const delay = Math.max(1000, msUntilNextAd());
+    popupTimerId = setTimeout(() => {
+      triggerPopupAdScript();
+      resetAdTimer();
+    }, delay);
+  }
+
+  function resetAdTimer() {
+    lastAdAt = Date.now();
+    try { sessionStorage.setItem(LAST_AD_KEY, String(lastAdAt)); } catch (_) {}
+    scheduleNextPopup();
+  }
+
+  function isAdDue() {
+    return Date.now() - lastAdAt >= getIntervalMs();
+  }
+
+  function msUntilNextAd() {
+    return Math.max(0, getIntervalMs() - (Date.now() - lastAdAt));
+  }
 
   function openDirectAd() {
     const url = window.Loak.DATA?.CONFIG?.DIRECT_AD_URL || DIRECT_AD_FALLBACK;
+    resetAdTimer();
     try {
       window.open(url, "_blank", "noopener,noreferrer");
       return true;
@@ -82,5 +148,8 @@ window.Loak.Ads = (() => {
     }
   }
 
-  return { CLIENT_ID, init, openDirectAd };
+  // Mulai jadwal iklan pop-up pertama 7 menit dari sekarang
+  scheduleNextPopup();
+
+  return { CLIENT_ID, init, openDirectAd, triggerPopupAdScript, resetAdTimer, isAdDue, msUntilNextAd, getIntervalMs };
 })();

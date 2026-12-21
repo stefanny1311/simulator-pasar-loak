@@ -1061,20 +1061,20 @@ window.Loak.Engine = (() => {
     }
 
     const boostMaks = (punyaLore ? 0.24 : 0.1 + jmlAttr * 0.04) * (sukaCerita ? 1.25 : 0.85);
-    const maksJual = batasHargaJualMaks(slot.item);
-    const anggaran = Math.min(maksJual, tw.anggaranMaks || tw.hargaPasang * 1.5);
-    tw.hargaMaks = roundRp(Math.min(anggaran, (tw.hargaMaks ?? tw.hargaPasang) * (1 + boostMaks)));
-    tw.hargaTawar = roundRp(Math.min(tw.hargaMaks, maksJual, tw.hargaTawar * (1 + boostMaks * 0.65)));
+    // Pastikan harga tawaran benar-benar naik (minimal +Rp5.000) saat pembeli terkesan promosi/cerita
+    const tambahan = Math.max(5000, roundRp(tw.hargaTawar * boostMaks * 0.65));
+    tw.hargaTawar = tw.hargaTawar + tambahan;
+    tw.hargaMaks = Math.max(tw.hargaMaks || tw.hargaTawar, roundRp(tw.hargaTawar * (1 + boostMaks * 0.35)));
     tw.kesabaran = Math.min(tw.kesabaranMaks ?? 4, (tw.kesabaran ?? 3) + 0.6);
 
     const bonusRep = punyaLore ? 4 : jmlAttr > 0 ? 2 : 1;
     state.reputasi += bonusRep;
     state.skill.sejarah = Math.min(100, +(state.skill.sejarah + 0.8).toFixed(1));
     tw.speech = punyaLore
-      ? `"Wah, luar biasa sejarahnya! Saya jadi makin yakin — saya naikkan tawaran ke <b>${formatRp(tw.hargaTawar)}</b>!"`
-      : `"Menarik sekali infonya, Mas! Oke deh, saya berani di <b>${formatRp(tw.hargaTawar)}</b>."`;
+      ? `"Wah, luar biasa sejarahnya! Saya jadi makin yakin — saya tambah <b>+${formatRp(tambahan)}</b> jadi <b>${formatRp(tw.hargaTawar)}</b>!"`
+      : `"Menarik sekali infonya, Mas! Oke deh, saya tambah <b>+${formatRp(tambahan)}</b> jadi <b>${formatRp(tw.hargaTawar)}</b>."`;
 
-    return { ok: true, berhasil: true, pesan: `Pembeli terkesan! (+${bonusRep} Reputasi) Tawaran naik ke ${formatRp(tw.hargaTawar)}.` };
+    return { ok: true, berhasil: true, tambahan, pesan: `Pembeli terkesan! (+${bonusRep} Reputasi) Tawaran naik +${formatRp(tambahan)} jadi ${formatRp(tw.hargaTawar)}.` };
   }
 
   function tahanHarga(state, tawaranId) {
@@ -1106,13 +1106,14 @@ window.Loak.Engine = (() => {
     const tw = getOffer(state, tawaranId);
     if (!tw) return { ok: false, pesan: "Tawaran tidak ditemukan." };
     if (tw.sudahBonus) return { ok: false, pesan: "Sudah menawarkan bungkus rapi." };
-    const biaya = 5000;
+    const biaya = 2000;
     if (state.uang < biaya) return { ok: false, pesan: `Butuh ${formatRp(biaya)} untuk bungkus rapi.` };
 
     tw.sudahBonus = true;
-    // Peluang acak: kadang pembeli mau bungkus rapi, kadang menolak
+    // Peluang acak: kadang pembeli mau bungkus rapi (+Sabar & +Harga), kadang menolak (-Sabar)
     const peluangMau = tw.statusId === "kaya" ? 0.65 : tw.statusId === "miskin" ? 0.45 : 0.55;
     if (Math.random() >= peluangMau) {
+      tw.kesabaran = Math.max(0.5, (tw.kesabaran ?? 3) - 0.5);
       const tolakLines = [
         `"Nggak usah dibungkus rapi Mas, saya bawa langsung saja. Harga tetap <b>${formatRp(tw.hargaTawar)}</b> ya."`,
         `"Terima kasih tawarannya Mas, tapi saya nggak butuh bungkus rapi. Jadi gimana di <b>${formatRp(tw.hargaTawar)}</b>?"`,
@@ -1122,19 +1123,21 @@ window.Loak.Engine = (() => {
       return {
         ok: true,
         berhasil: false,
-        pesan: `${tw.pembeli} tidak mau bungkus rapi (uang ${formatRp(biaya)} tidak terpotong).`,
+        pesan: `${tw.pembeli} tidak mau bungkus rapi (kesabaran sedikit turun, uang ${formatRp(biaya)} tidak terpotong).`,
       };
     }
 
     state.uang -= biaya;
     state.ringkasanHari.pengeluaran += biaya;
     state.ringkasanHari.biayaRestorasi = (state.ringkasanHari.biayaRestorasi || 0) + biaya;
-    const slotBonus = state.etalase.find((s) => s.item.uid === tw.slotUid);
-    const batasJual = slotBonus ? batasHargaJualMaks(slotBonus.item) : tw.hargaPasang * 1.5;
     tw.kesabaran = Math.min(tw.kesabaranMaks ?? 4, (tw.kesabaran ?? 3) + 1.5);
-    tw.hargaTawar = roundRp(Math.min(batasJual, tw.anggaranMaks || batasJual, tw.hargaTawar * 1.05));
-    tw.speech = `"Wah, pelayanannya ramah banget! Saya tambah sedikit jadi <b>${formatRp(tw.hargaTawar)}</b> ya, Mas!"`;
-    return { ok: true, berhasil: true, pesan: `Kesabaran pembeli pulih & tawaran naik ke ${formatRp(tw.hargaTawar)}!` };
+
+    // Tambahan tip/uang bungkus rapi selalu menaikkan harga tawaran (minimal +Rp5.000, bebas dari clamp Max Jual)
+    const tambahan = Math.max(5000, roundRp(tw.hargaTawar * 0.06));
+    tw.hargaTawar = tw.hargaTawar + tambahan;
+    tw.hargaMaks = Math.max(tw.hargaMaks || tw.hargaTawar, tw.hargaTawar);
+    tw.speech = `"Wah, pelayanannya ramah & rapi banget! Saya tambah <b>+${formatRp(tambahan)}</b> jadi <b>${formatRp(tw.hargaTawar)}</b> ya, Mas!"`;
+    return { ok: true, berhasil: true, tambahan, pesan: `Pembeli senang! Kesabaran pulih & harga naik +${formatRp(tambahan)} jadi ${formatRp(tw.hargaTawar)}!` };
   }
 
   // --- 7. Sistem Lore ---

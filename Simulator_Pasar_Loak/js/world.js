@@ -33,9 +33,11 @@ window.Loak.World = (() => {
   function create(canvas, { getState, isPaused, onInteract, onTick }) {
     const ctx = canvas.getContext("2d");
 
+    let viewW = window.innerWidth;
+    let viewH = Math.max(240, window.innerHeight - 54);
+    let curDpr = Math.min(window.devicePixelRatio || 1, 2);
+
     // Muat gambar latar belakang pasar + cache offscreen (normal + mirror) agar sambungan tidak nge-glitch
-    const bgImg = new Image();
-    bgImg.src = "assets/market_bg.jpg";
     let bgLoaded = false;
     let bgPatternCanvas = null;
     let bgPairW = 0;
@@ -69,13 +71,15 @@ window.Loak.World = (() => {
       bgPatternCanvas = off;
     }
 
+    const bgImg = new Image();
     bgImg.onload = () => {
       bgLoaded = true;
       rebuildBgCache();
     };
-
-    let viewW = window.innerWidth;
-    let viewH = window.innerHeight - 48;
+    bgImg.src = "assets/market_bg.jpg";
+    if (bgImg.complete && bgImg.naturalWidth > 0) {
+      bgLoaded = true;
+    }
 
     const player = {
       x: 420,
@@ -155,17 +159,30 @@ window.Loak.World = (() => {
     }
 
     function resize() {
-      const rect = canvas.parentElement.getBoundingClientRect();
-      viewW = Math.max(320, rect.width);
-      viewH = Math.max(240, rect.height);
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.round(viewW * dpr);
-      canvas.height = Math.round(viewH * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const parent = canvas.parentElement;
+      if (!parent) return;
+      const rect = parent.getBoundingClientRect();
+      const nextW = Math.max(320, Math.round(rect.width));
+      const nextH = Math.max(240, Math.round(rect.height));
+      const nextDpr = Math.min(window.devicePixelRatio || 1, 2);
+      const targetBufW = Math.round(nextW * nextDpr);
+      const targetBufH = Math.round(nextH * nextDpr);
+      if (nextW === viewW && nextH === viewH && nextDpr === curDpr && canvas.width === targetBufW && canvas.height === targetBufH) {
+        return;
+      }
+      viewW = nextW;
+      viewH = nextH;
+      curDpr = nextDpr;
+      canvas.width = targetBufW;
+      canvas.height = targetBufH;
+      ctx.setTransform(curDpr, 0, 0, curDpr, 0, 0);
       rebuildBgCache();
     }
     resize();
     window.addEventListener("resize", resize);
+    if (typeof ResizeObserver !== "undefined" && canvas.parentElement) {
+      new ResizeObserver(() => resize()).observe(canvas.parentElement);
+    }
 
     // Konversi koordinat Y walkable (pas di atas jalan tanah/paving market_bg.jpg)
     const roadTop = () => viewH * 0.785;
@@ -352,6 +369,13 @@ window.Loak.World = (() => {
 
     // --- Helper Gambar Ligne-Claire ---
     function drawBackground(renderCamX) {
+      if (bgLoaded && !bgPatternCanvas) rebuildBgCache();
+      // Bersihkan seluruh buffer kanvas terlebih dahulu agar tidak pernah ada jejak gambar (smearing)
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.restore();
+
       // Langit / dasar hangat fallback
       const grad = ctx.createLinearGradient(0, 0, 0, viewH);
       grad.addColorStop(0, "#f5e3c3");
@@ -363,7 +387,7 @@ window.Loak.World = (() => {
 
       if (bgPatternCanvas && bgPairW > 0) {
         // Gambar dari cache offscreen dengan koordinat piksel bulat agar sambungan tidak berkedip
-        const startX = -(renderCamX % bgPairW);
+        const startX = -(((renderCamX % bgPairW) + bgPairW) % bgPairW);
         for (let dx = startX; dx < viewW; dx += bgPairW) {
           ctx.drawImage(bgPatternCanvas, Math.floor(dx), 0, bgPairW, Math.ceil(viewH));
         }
@@ -1039,6 +1063,10 @@ window.Loak.World = (() => {
       const dt = Math.min(0.05, (ts - lastTs) / 1000);
       lastTs = ts;
       time += dt;
+
+      // Sinkronkan ukuran kanvas & DPR jika jendela/zoom/DevTools berubah
+      resize();
+      ctx.setTransform(curDpr, 0, 0, curDpr, 0, 0);
 
       const state = getState();
       if (!isPaused()) updatePlayer(dt);

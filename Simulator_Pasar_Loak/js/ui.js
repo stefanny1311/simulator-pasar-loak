@@ -185,6 +185,13 @@
           }
         }
       }
+
+      // Tampilkan popup jeda iklan & muat ulang script pop-up otomatis setiap 7 menit saat bebas di pasar
+      if (!overlayOpen && window.Loak.Ads?.isAdDue?.()) {
+        window.Loak.Ads.triggerPopupAdScript?.();
+        window.Loak.Ads.resetAdTimer();
+        openSponsorAdOverlay();
+      }
     },
   });
 
@@ -1905,7 +1912,7 @@
               <button class="choice-btn primary" id="btnTerimaOffer">[${E.formatRp(tw.hargaTawar)}] Lepas</button>
               <button class="choice-btn" id="btnCerita" ${tw.sudahCerita ? "disabled" : ""}>[🗣️ ${punyaLore ? "Ceritakan Sejarah (+Reputasi)" : "Promosikan Keunggulan (+Rep)"}]</button>
               ${tw.hargaTawar < tw.hargaPasang ? `<button class="choice-btn" id="btnTahanHarga" ${tw.sudahTegas ? "disabled" : ""}>[🔒 Harga Pas (${E.formatRp(tw.hargaPasang)})]</button>` : ""}
-              <button class="choice-btn" id="btnBonusRapi" ${tw.sudahBonus ? "disabled" : ""}>[🎁 Bungkus Rapi (Rp5rb, +Sabar)]</button>
+              <button class="choice-btn" id="btnBonusRapi" ${tw.sudahBonus ? "disabled" : ""}>[🎁 Bungkus Rapi (Rp2.000, +/- Sabar)]</button>
               <div class="custom-offer" style="margin-top:2px">
                 <input type="number" id="inputCounter" value="${tawarHalus}" step="5000" min="1000" max="${maksJual}" aria-label="Harga tawar balik" />
                 <button class="btn-sm primary" id="btnCounterCustom">Tawar</button>
@@ -2581,6 +2588,39 @@
     renderTopBar();
   });
 
+  function openSponsorAdOverlay() {
+    const menit = D.CONFIG.AD_INTERVAL_MIN || 7;
+    showOverlay(`
+      <div class="comic-card card-md shop-modal" style="width:min(480px,94vw)">
+        <div class="shop-head">
+          <h2 class="shop-title">🎁 Bonus Sponsor</h2>
+          <button class="shop-close-btn" id="btnCloseOverlay">✕ Tutup</button>
+        </div>
+        <div class="shop-body">
+          <div class="shop-intro-box">
+            <div class="shop-intro-ico">🎁</div>
+            <p class="mystery-desc">Dukung <b>Simulator Pasar Loak</b> dengan mengunjungi iklan sponsor &amp; dapatkan bonus <b>+2 Energi</b>!</p>
+            <button class="shop-cta-gold mystery-cta" id="btnOpenSponsorNow" style="max-width:360px">🎁 Buka Iklan &amp; Klaim +2 Energi</button>
+            <button class="btn-sm" id="btnSkipSponsor" type="button" style="margin-top:4px">Nanti Saja (Muncul ${menit} Menit Lagi)</button>
+          </div>
+        </div>
+      </div>`, "ad");
+    const closeAd = () => {
+      window.Loak.Ads?.resetAdTimer?.();
+      closeOverlay();
+    };
+    $("btnCloseOverlay").onclick = closeAd;
+    $("btnSkipSponsor").onclick = closeAd;
+    $("btnOpenSponsorNow").onclick = () => {
+      window.Loak.Ads?.openDirectAd?.();
+      state.energi = Math.min(E.energiMaks(state) + 2, state.energi + 2);
+      E.saveGame(state);
+      renderTopBar();
+      closeOverlay();
+      showToast("🎁 Terima kasih! Kamu mendapat +2 Energi bonus.");
+    };
+  }
+
   if ($("btnSponsorAd")) {
     $("btnSponsorAd").onclick = () => {
       window.Loak.Ads?.openDirectAd?.();
@@ -2591,7 +2631,7 @@
         renderTopBar();
         showToast("🎁 Terima kasih mendukung game! Kamu mendapat +2 Energi hari ini.");
       } else {
-        showToast("🎁 Terima kasih sudah mengunjungi sponsor! (Bonus energi bisa diklaim lagi besok)");
+        showToast("🎁 Terima kasih sudah mengunjungi sponsor!");
       }
     };
   }
