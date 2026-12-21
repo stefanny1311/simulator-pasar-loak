@@ -2552,9 +2552,17 @@
     lastShownMinute = -1;
     questDismissed = false;
     achUnlockGuard = false;
+    inGameSession = true;
     world.resetPosition();
     world.spawnAmbientWalkers();
     closeOverlay();
+    // Jika game baru dimulai di build saat ini, catat versi tanpa bonus ganda
+    if (isNew && CURRENT_SESSION_VERSION) {
+      state.lastRewardedVersion = CURRENT_SESSION_VERSION;
+      E.saveGame(state, slotNum, { immediate: true });
+    } else if (!isNew) {
+      tryGrantUpdateBonus();
+    }
     render();
     showToast(isNew ? `Memulai permainan baru di Slot ${slotNum}!` : `Slot ${slotNum} dimuat (Hari #${state.hari}).`);
     if (isNew) {
@@ -3648,6 +3656,82 @@
   });
 
   render();
+
+  // --- Deteksi Update Otomatis (version.json) & Bonus Kompensasi +Rp30.000 ---
+  let CURRENT_SESSION_VERSION = null;
+  let inGameSession = false;
+  let forceUpdateShown = false;
+  let updateToastTimer = null;
+
+  function showUpdateToast(msg) {
+    const el = $("updateToast");
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.remove("hidden");
+    requestAnimationFrame(() => el.classList.add("show"));
+    clearTimeout(updateToastTimer);
+    updateToastTimer = setTimeout(() => {
+      el.classList.remove("show");
+      setTimeout(() => el.classList.add("hidden"), 280);
+    }, 4500);
+  }
+
+  function showForceUpdateModal() {
+    if (forceUpdateShown) return;
+    forceUpdateShown = true;
+    const overlay = $("forceUpdateOverlay");
+    if (!overlay) return;
+    overlay.classList.remove("hidden");
+    const btn = $("btnForceReload");
+    if (btn) {
+      btn.onclick = () => {
+        location.href = location.pathname + "?v=" + Date.now();
+      };
+    }
+  }
+
+  function tryGrantUpdateBonus() {
+    if (!inGameSession || !CURRENT_SESSION_VERSION || !E.berikanBonusUpdate) return;
+    const res = E.berikanBonusUpdate(state, CURRENT_SESSION_VERSION);
+    if (res?.rewarded) {
+      renderTopBar();
+      showUpdateToast("🎉 Update Selesai! Bonus kompensasi +Rp30.000 telah ditambahkan.");
+    }
+  }
+
+  async function fetchBuildVersion() {
+    if (window.location?.protocol === "file:") return null;
+    try {
+      const resp = await fetch(`./version.json?t=${Date.now()}`, { cache: "no-store" });
+      if (!resp.ok) return null;
+      const data = await resp.json().catch(() => null);
+      const ver = String(data?.version || "").trim();
+      return ver || null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function checkForGameUpdate() {
+    if (forceUpdateShown) return;
+    const latest = await fetchBuildVersion();
+    if (!latest) return;
+    if (!CURRENT_SESSION_VERSION) {
+      CURRENT_SESSION_VERSION = latest;
+      tryGrantUpdateBonus();
+      return;
+    }
+    if (latest !== CURRENT_SESSION_VERSION) {
+      showForceUpdateModal();
+    }
+  }
+
+  // Mulai pengecekan versi awal, berkala tiap 1 menit, dan saat tab aktif kembali
+  checkForGameUpdate();
+  setInterval(checkForGameUpdate, 60 * 1000);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") checkForGameUpdate();
+  });
 
   // Langsung muat sesi localStorage & buka Menu Utama (tanpa server / PHP / MySQL)
   DB.checkStatus();

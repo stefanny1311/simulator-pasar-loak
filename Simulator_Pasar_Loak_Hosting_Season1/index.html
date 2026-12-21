@@ -18,7 +18,7 @@
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-4626501946259699"
     crossorigin="anonymous"></script>
   <script defer src="/_vercel/insights/script.js"></script>
-  <link rel="stylesheet" href="style.css?v=53" />
+  <link rel="stylesheet" href="style.css?v=54" />
 </head>
 
 <body>
@@ -118,15 +118,29 @@
   <!-- Toast Notifikasi -->
   <div class="toast" id="toast"></div>
   <div class="ach-toast-host" id="achToastHost" aria-live="polite"></div>
+  <div class="update-toast hidden" id="updateToast" role="status" aria-live="polite"></div>
+
+  <!-- Popup Update Wajib (tidak bisa ditutup) -->
+  <div class="force-update-backdrop hidden" id="forceUpdateOverlay" role="alertdialog" aria-modal="true" aria-labelledby="forceUpdateTitle">
+    <div class="force-update-card">
+      <div class="force-update-head">
+        <h2 id="forceUpdateTitle">🔄 UPDATE BARU WAJIB DIMUAT</h2>
+      </div>
+      <div class="force-update-body">
+        <p>Game baru saja diperbarui! Silakan muat ulang halaman sekarang untuk melanjutkan bermain dan mendapatkan kompensasi update <b>+Rp30.000</b>.</p>
+        <button type="button" class="force-update-btn" id="btnForceReload">Muat Ulang Sekarang</button>
+      </div>
+    </div>
+  </div>
 
   <!-- Script: Data -> Art -> Engine -> DB -> World -> UI -->
-  <script src="js/data.js?v=53"></script>
-  <script src="js/art.js?v=53"></script>
-  <script src="js/engine.js?v=53"></script>
-  <script src="js/db.js?v=53"></script>
-  <script src="js/world.js?v=53"></script>
-  <script src="js/ui.js?v=53"></script>
-  <script src="js/ads.js?v=53"></script>
+  <script src="js/data.js?v=54"></script>
+  <script src="js/art.js?v=54"></script>
+  <script src="js/engine.js?v=54"></script>
+  <script src="js/db.js?v=54"></script>
+  <script src="js/world.js?v=54"></script>
+  <script src="js/ui.js?v=54"></script>
+  <script src="js/ads.js?v=54"></script>
 </body>
 
 </html>

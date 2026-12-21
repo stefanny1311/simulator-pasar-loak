@@ -50,6 +50,7 @@ window.Loak.Engine = (() => {
       diamond: C.DIAMOND_AWAL ?? 10,
       kodeTerpakai: [],
       iklanDiamondCount: 0,
+      lastRewardedVersion: "",
       utangLunas: false,
       sudahPopupLunas: false,
       hariTanpaCicil: 0,
@@ -1984,6 +1985,7 @@ window.Loak.Engine = (() => {
     if (faseMap[parsed.fase]) parsed.fase = faseMap[parsed.fase];
     if (typeof parsed.waktuMenit !== "number") parsed.waktuMenit = C.JAM_BUKA_MENIT;
     if (typeof parsed.namaWarung !== "string" || !parsed.namaWarung.trim()) parsed.namaWarung = "Etalase Kamu";
+    if (typeof parsed.lastRewardedVersion !== "string") parsed.lastRewardedVersion = "";
     if (typeof parsed.hariTanpaCicil !== "number") parsed.hariTanpaCicil = (Math.max(1, parsed.hari || 1) - 1) % C.INTERVAL_CICILAN;
     if (typeof parsed.cicilanPeriodeIni !== "number") parsed.cicilanPeriodeIni = 0;
     if (typeof parsed.level !== "number" || parsed.level < 1) parsed.level = 1;
@@ -2192,6 +2194,27 @@ window.Loak.Engine = (() => {
     return startNewInSlot(activeSlot);
   }
 
+  function berikanBonusUpdate(state, serverVersion) {
+    const ver = String(serverVersion || "").trim();
+    if (!ver) return { ok: false, rewarded: false, bonus: 0 };
+    if (state.lastRewardedVersion === ver) {
+      return { ok: true, rewarded: false, bonus: 0, version: ver };
+    }
+    const bonus = 30000;
+    state.uang = (Number(state.uang) || 0) + bonus;
+    state.ringkasanHari.pemasukan = (state.ringkasanHari.pemasukan || 0) + bonus;
+    state.lastRewardedVersion = ver;
+    tambahLog(state, `🎉 Update game selesai (${ver}) — bonus kompensasi +${formatRp(bonus)}.`);
+    saveGame(state, activeSlot, { immediate: true });
+    return {
+      ok: true,
+      rewarded: true,
+      bonus,
+      version: ver,
+      pesan: `🎉 Update Selesai! Bonus kompensasi +${formatRp(bonus)} telah ditambahkan.`,
+    };
+  }
+
   return {
     clamp, lerp, sigmoid, randomInt, roundRp, formatRp, formatJam,
     createInitialState, energiMaks, kapStok, kapEtalase, jamTutupMaks, xpUntukLevel, totalBarangDimiliki,
@@ -2209,6 +2232,7 @@ window.Loak.Engine = (() => {
     mingguKe, getDaftarMisi, klaimMisi,
     ensureDiamond, tambahDiamond, redeemKode, tontonIklanDiamond, tukarDiamond,
     ensureAchievements, cekAchievements, getDaftarAchievements, klaimAchievement,
+    berikanBonusUpdate,
     MAX_SLOTS, normalizeState, getActiveSlot, setActiveSlot,
     getSlotList, getLocalSlotList, readLocalSlot: readSlotRaw, getLastSlot,
     saveGame, loadSlot, startNewInSlot, deleteSlot, exportSlotJson, importSlotJson, encodeSaveCode, decodeSaveCode, loadGame, resetGame,

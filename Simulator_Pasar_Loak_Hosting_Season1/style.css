@@ -5532,6 +5532,103 @@ kbd {
   gap: 8px;
   pointer-events: none;
 }
+
+/* Popup Update Wajib Refresh (tidak bisa ditutup) & Toast Kompensasi Update */
+.force-update-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: rgba(24, 13, 5, 0.78);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.force-update-backdrop.hidden { display: none !important; }
+
+.force-update-card {
+  width: min(440px, 94vw);
+  border-radius: 14px;
+  border: 4px solid #593518;
+  background: linear-gradient(180deg, #fbf3df 0%, #eeddb6 100%);
+  box-shadow:
+    inset 0 0 0 2px #c8a26d,
+    0 20px 50px rgba(0, 0, 0, 0.65);
+  overflow: hidden;
+  text-align: center;
+}
+.force-update-head {
+  padding: 13px 16px;
+  background:
+    repeating-linear-gradient(180deg, rgba(255, 230, 185, 0.05) 0 2px, transparent 2px 7px),
+    linear-gradient(180deg, #8e582e 0%, #6b3d1d 60%, #552e14 100%);
+  border-bottom: 3px solid #3c1f0c;
+}
+.force-update-head h2 {
+  margin: 0;
+  font-size: 1.08rem;
+  font-weight: 900;
+  letter-spacing: 0.4px;
+  color: #fff3d4;
+  text-shadow: 0 2px 0 #361907;
+}
+.force-update-body {
+  padding: 18px 20px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  align-items: center;
+}
+.force-update-body p {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.5;
+  font-weight: 700;
+  color: #361c07;
+}
+.force-update-body b { color: #166534; font-weight: 900; }
+.force-update-btn {
+  width: 100%;
+  padding: 11px 18px;
+  border-radius: 10px;
+  border: 2.5px solid #234f18;
+  background: linear-gradient(180deg, #74c451 0%, #469630 58%, #347623 100%);
+  color: #fff;
+  font-size: 0.96rem;
+  font-weight: 900;
+  cursor: pointer;
+  text-shadow: 0 1px 1px rgba(18, 48, 12, 0.65);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.48),
+    0 4px 10px rgba(24, 58, 18, 0.35);
+}
+.force-update-btn:hover { filter: brightness(1.07); transform: translateY(-1px); }
+
+.update-toast {
+  position: fixed;
+  top: 64px;
+  left: 50%;
+  transform: translate(-50%, -14px) scale(0.97);
+  z-index: 1250;
+  max-width: min(460px, calc(100vw - 24px));
+  padding: 10px 16px;
+  border-radius: 11px;
+  border: 2.5px solid #6b3e10;
+  background: linear-gradient(180deg, #fff5cf 0%, #f3d280 100%);
+  color: #361c07;
+  font-size: 0.86rem;
+  font-weight: 900;
+  text-align: center;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.85),
+    0 10px 26px rgba(36, 20, 4, 0.4);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.24s ease, transform 0.24s ease;
+}
+.update-toast.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
+.update-toast.hidden { display: none !important; }
 .ach-toast {
   display: flex;
   align-items: center;
