@@ -1689,7 +1689,7 @@
               </div>
               <div class="muted" style="font-size:0.72rem">Modal ${formatShortRp(item.hargaBeli)} • Maks Jual: <b>${E.formatRp(maksJual)}</b></div>
               <div class="custom-offer">
-                <input type="number" id="harga_${item.uid}" value="${saran}" step="5000" min="1000" max="${maksJual}" />
+                <input type="number" id="harga_${item.uid}" value="0" placeholder="0" step="5000" min="0" max="${maksJual}" />
                 <button class="btn-sm" type="button" data-max-harga="${item.uid}" data-max-val="${maksJual}" title="Isi harga jual maksimal (${E.formatRp(maksJual)})" ${tutup ? "disabled" : ""}>Max</button>
                 <button class="btn-sm primary" data-pajang="${item.uid}" ${tutup ? "disabled" : ""}>Pajang</button>
               </div>
