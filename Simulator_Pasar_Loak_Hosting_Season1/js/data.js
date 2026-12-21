@@ -33,6 +33,7 @@ window.Loak.DATA = (() => {
     ADMIN_WA: "6285235605869", // Nomor WhatsApp Admin (format 628xxxxxxxxxx)
     ADMIN_CHAT_URL: "",       // Opsional: isi link Telegram/IG/Discord Admin jika ada
     ADMIN_NAME: "Admin Pasar Loak",
+    SAWERIA_URL: "https://saweria.co/Sidoarjo", // Link Saweria untuk top-up Diamond otomatis
   };
 
   const KATEGORI = {
@@ -469,15 +470,15 @@ window.Loak.DATA = (() => {
     woman: "assets/npc_woman.jpg",
   };
 
-  // --- Sistem Mata Uang Premium "Diamond" ---
+  // --- Sistem Mata Uang Premium "Diamond" (Kurs dasar: 3 Diamond = Rp100) ---
   const PAKET_DIAMOND = [
     {
       paketId: "pemula",
       nama: "Paket Pemula",
       ikon: "💎",
-      diamond: 50,
+      diamond: 150,
       bonus: 0,
-      total: 50,
+      total: 150,
       harga: 5000,
       badge: "",
       ket: "Cocok untuk coba-coba boost energi & refresh lapak.",
@@ -486,20 +487,20 @@ window.Loak.DATA = (() => {
       paketId: "laris",
       nama: "Paling Laris",
       ikon: "💠",
-      diamond: 150,
-      bonus: 20,
-      total: 170,
+      diamond: 300,
+      bonus: 45,
+      total: 345,
       harga: 10000,
       badge: "PALING LARIS",
-      ket: "Hemat & favorit juragan! Bonus +20 Diamond gratis.",
+      ket: "Hemat & favorit juragan! Bonus +45 Diamond gratis.",
     },
     {
       paketId: "juragan",
       nama: "Juragan Antik",
       ikon: "👑",
-      diamond: 350,
-      bonus: 50,
-      total: 400,
+      diamond: 600,
+      bonus: 100,
+      total: 700,
       harga: 20000,
       badge: "NILAI TERBAIK",
       ket: "Stok melimpah untuk ekspansi cepat & berburu barang langka.",

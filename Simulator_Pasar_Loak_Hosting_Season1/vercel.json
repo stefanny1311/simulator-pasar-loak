@@ -6,6 +6,12 @@
     },
     "api/create-payment.js": {
       "maxDuration": 10
+    },
+    "api/saweria-webhook.js": {
+      "maxDuration": 10
+    },
+    "api/claim-diamond.js": {
+      "maxDuration": 10
     }
   }
 }

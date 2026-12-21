@@ -80,6 +80,7 @@
   function showOverlay(html, kind = null) {
     stopRepairLoop();
     stopCallCooldownTimer();
+    if (kind !== "diamond") stopDiamondPoll();
     $("overlay").innerHTML = html;
     $("overlay").classList.toggle("night-eval-mode", kind === "eval");
     $("overlay").classList.remove("hidden");
@@ -94,6 +95,7 @@
   function closeOverlay() {
     stopRepairLoop();
     stopCallCooldownTimer();
+    stopDiamondPoll();
     $("overlay").classList.add("hidden");
     $("overlay").classList.remove("night-eval-mode");
     $("overlay").innerHTML = "";
@@ -2943,11 +2945,14 @@
     });
   }
 
-  // --- Toko Diamond, Top-Up Midtrans, Redeem & Tukar Diamond ---
+  // --- Toko Diamond, Top-Up Saweria (Auto-Claim Webhook), Redeem & Tukar Diamond ---
+  const PLAYER_ID_KEY = "loak_player_id_v1";
+  const SAWERIA_DEFAULT_URL = "https://saweria.co/Sidoarjo";
   let activeDiamondTab = "topup";
   let lastRedeemMsg = null; // { ok: boolean, text: string }
   let lastTopupMsg = null;  // { ok: boolean, text: string }
-  let diamondBuyBusy = false;
+  let diamondPollTimer = null;
+  let diamondClaimBusy = false;
 
   const DIAMOND_GEM_SVG = `<svg class="dm-gem-svg" viewBox="0 0 24 24" aria-hidden="true">
     <polygon points="12,21 2,9 6,4 18,4 22,9" fill="#38bdf8" stroke="#0c4a6e" stroke-width="1.8" stroke-linejoin="round"/>
@@ -2957,117 +2962,153 @@
     <polygon points="12,4 7,9 17,9" fill="#e0f2fe"/>
   </svg>`;
 
+  function generatePlayerId() {
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // mudah dibaca, tanpa 0/O/1/I
+    let code = "";
+    for (let i = 0; i < 6; i++) {
+      code += chars[Math.floor(Math.random() * chars.length)];
+    }
+    return `PL-${code}`;
+  }
+
+  function getPlayerId() {
+    try {
+      const saved = String(localStorage.getItem(PLAYER_ID_KEY) || "").trim().toUpperCase();
+      if (/^PL-[A-Z0-9]{6}$/.test(saved)) return saved;
+    } catch (_) {}
+    const fresh = generatePlayerId();
+    try { localStorage.setItem(PLAYER_ID_KEY, fresh); } catch (_) {}
+    return fresh;
+  }
+
+  async function copyPlayerId({ silent = false } = {}) {
+    const pid = getPlayerId();
+    let ok = false;
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(pid);
+        ok = true;
+      }
+    } catch (_) {}
+    if (!ok) {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = pid;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        ok = document.execCommand("copy");
+        ta.remove();
+      } catch (_) {}
+    }
+    if (!silent) {
+      showToast(ok ? `📋 ID Pemain ${pid} disalin! Tempel di kolom PESAN Saweria.` : `ID Pemain kamu: ${pid}`);
+    }
+    return ok;
+  }
+
+  function stopDiamondPoll() {
+    if (diamondPollTimer) {
+      clearInterval(diamondPollTimer);
+      diamondPollTimer = null;
+    }
+  }
+
+  function startDiamondPoll() {
+    if (diamondPollTimer) return;
+    if (window.location?.protocol === "file:") return;
+    diamondPollTimer = setInterval(() => {
+      if (activeOverlayKind !== "diamond") {
+        stopDiamondPoll();
+        return;
+      }
+      cekDiamondSaweria({ manual: false });
+    }, 5000);
+  }
+
+  async function cekDiamondSaweria({ manual = false } = {}) {
+    if (diamondClaimBusy) return 0;
+    if (window.location?.protocol === "file:") {
+      if (manual) {
+        lastTopupMsg = {
+          ok: false,
+          text: "ℹ️ Pengecekan otomatis Saweria aktif saat game dibuka di Vercel (https://).",
+        };
+        if (activeOverlayKind === "diamond") openDiamondOverlay(activeDiamondTab);
+      }
+      return 0;
+    }
+
+    const playerId = getPlayerId();
+    diamondClaimBusy = true;
+    try {
+      const resp = await fetch(`/api/claim-diamond?playerId=${encodeURIComponent(playerId)}`, {
+        method: "GET",
+        cache: "no-store",
+        headers: { Accept: "application/json" },
+      });
+      const data = await resp.json().catch(() => ({}));
+      const masuk = Math.floor(Number(data?.diamond) || 0);
+      if (resp.ok && data?.success && masuk > 0) {
+        E.tambahDiamond(state, masuk, `Top-Up Saweria (${playerId})`);
+        const msg = `🎉 Pembayaran diterima! +${masuk} Diamond masuk!`;
+        lastTopupMsg = { ok: true, text: msg };
+        showToast(msg);
+        render();
+        if (activeOverlayKind === "diamond") openDiamondOverlay(activeDiamondTab);
+        return masuk;
+      }
+      if (manual) {
+        if (data?.configured === false) {
+          lastTopupMsg = {
+            ok: false,
+            text: "⚠️ Server penyimpanan Diamond belum dikonfigurasi di Vercel (set Upstash Redis atau DATABASE_URL).",
+          };
+        } else {
+          lastTopupMsg = {
+            ok: true,
+            text: `⏳ Belum ada pembayaran baru untuk ID ${playerId}. Jika baru transfer, tunggu beberapa detik lalu cek lagi.`,
+          };
+        }
+        if (activeOverlayKind === "diamond") openDiamondOverlay(activeDiamondTab);
+      }
+    } catch (_) {
+      if (manual) {
+        lastTopupMsg = {
+          ok: false,
+          text: "⚠️ Tidak bisa terhubung ke server pengecekan pembayaran saat ini.",
+        };
+        if (activeOverlayKind === "diamond") openDiamondOverlay(activeDiamondTab);
+      }
+    } finally {
+      diamondClaimBusy = false;
+    }
+    return 0;
+  }
+
   async function beliPaketDiamond(paketId) {
-    if (diamondBuyBusy) return;
     const paket = (D.PAKET_DIAMOND || []).find((p) => p.paketId === paketId);
     if (!paket) {
       showToast("Paket Diamond tidak ditemukan.");
       return;
     }
 
-    const userId = DB?.isAuthenticated?.()
-      ? (DB.getUser()?.username || "pemain")
-      : `slot_${E.getActiveSlot()}_tamu`;
+    const saweriaUrl = D.CONFIG.SAWERIA_URL || SAWERIA_DEFAULT_URL;
+    const pid = getPlayerId();
 
-    diamondBuyBusy = true;
-    lastTopupMsg = { ok: true, text: `⏳ Memproses transaksi ${paket.nama} (${E.formatRp(paket.harga)})...` };
-    if (activeOverlayKind === "diamond") openDiamondOverlay(activeDiamondTab);
+    // Salin ID pemain ke clipboard otomatis lalu buka Saweria di tab baru
+    copyPlayerId({ silent: true });
+    window.open(saweriaUrl, "_blank", "noopener,noreferrer");
 
-    let backendError = null;
-    try {
-      // Hanya kirim paketId & userId ke serverless endpoint (tanpa SERVER_KEY di frontend!)
-      if (window.location?.protocol === "file:") {
-        throw new Error("Mode lokal (file://) tidak menjalankan serverless endpoint /api/create-payment.");
-      }
-
-      const resp = await fetch("/api/create-payment", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ paketId, userId }),
-      });
-
-      const data = await resp.json().catch(() => ({}));
-      if (resp.ok && data?.ok && data?.token) {
-        if (window.snap && typeof window.snap.pay === "function") {
-          diamondBuyBusy = false;
-          window.snap.pay(data.token, {
-            onSuccess: () => {
-              const res = E.tambahDiamond(state, paket.total, `Top-Up ${paket.nama}`);
-              lastTopupMsg = { ok: true, text: `✅ Pembayaran berhasil! ${res.pesan}` };
-              showToast(res.pesan);
-              render();
-              if (activeOverlayKind === "diamond") openDiamondOverlay(activeDiamondTab);
-            },
-            onPending: () => {
-              lastTopupMsg = { ok: true, text: `⏳ Menunggu penyelesaian pembayaran (Order: ${data.orderId}).` };
-              showToast("Pembayaran menunggu konfirmasi.");
-              if (activeOverlayKind === "diamond") openDiamondOverlay(activeDiamondTab);
-            },
-            onError: () => {
-              lastTopupMsg = { ok: false, text: "❌ Pembayaran gagal atau dibatalkan oleh Midtrans." };
-              showToast("Pembayaran gagal.");
-              if (activeOverlayKind === "diamond") openDiamondOverlay(activeDiamondTab);
-            },
-            onClose: () => {
-              lastTopupMsg = { ok: false, text: "ℹ️ Jendela pembayaran ditutup sebelum selesai." };
-              if (activeOverlayKind === "diamond") openDiamondOverlay(activeDiamondTab);
-            },
-          });
-          return;
-        }
-
-        if (data.redirect_url) {
-          diamondBuyBusy = false;
-          window.open(data.redirect_url, "_blank", "noopener,noreferrer");
-          lastTopupMsg = {
-            ok: true,
-            text: `🔗 Token Midtrans dibuat (Order: ${data.orderId}). Halaman pembayaran dibuka di tab baru.`,
-          };
-          showToast("Halaman pembayaran Midtrans dibuka!");
-          if (activeOverlayKind === "diamond") openDiamondOverlay(activeDiamondTab);
-          return;
-        }
-
-        lastTopupMsg = {
-          ok: true,
-          text: `✅ Token Snap Midtrans siap (Order: ${data.orderId}). Pasang Snap.js di index.html untuk membuka popup pembayaran.`,
-        };
-        diamondBuyBusy = false;
-        if (activeOverlayKind === "diamond") openDiamondOverlay(activeDiamondTab);
-        return;
-      }
-
-      backendError = data?.error || `HTTP ${resp.status}`;
-    } catch (err) {
-      backendError = err?.message || "Endpoint tidak tersedia";
-    }
-
-    // Fallback simulasi jika /api/create-payment belum aktif / berjalan di mode lokal
-    diamondBuyBusy = false;
     const bonusTxt = paket.bonus > 0 ? ` (${paket.diamond} + ${paket.bonus} Bonus)` : "";
-    const okSim = confirm(
-      `💎 MODE SIMULASI PEMBAYARAN\n\n` +
-      `Server pembayaran Midtrans (/api/create-payment) belum aktif:\n(${backendError})\n\n` +
-      `Simulasikan pembelian ${paket.nama}?\n` +
-      `• Isi: ${paket.total} Diamond${bonusTxt}\n` +
-      `• Harga: ${E.formatRp(paket.harga)}\n\n` +
-      `Klik OK untuk menambah +${paket.total} Diamond (simulasi lokal).`
-    );
-
-    if (okSim) {
-      const res = E.tambahDiamond(state, paket.total, `Simulasi Top-Up ${paket.nama}`);
-      lastTopupMsg = {
-        ok: true,
-        text: `🧪 Simulasi berhasil! +${paket.total} Diamond ditambahkan ke akunmu (saldo: ${state.diamond}).`,
-      };
-      showToast(res.pesan);
-      render();
-    } else {
-      lastTopupMsg = {
-        ok: false,
-        text: "Transaksi simulasi dibatalkan.",
-      };
-    }
+    lastTopupMsg = {
+      ok: true,
+      text: `📋 ID ${pid} otomatis disalin! Pilih nominal ${E.formatRp(paket.harga)} di Saweria untuk ${paket.total} Diamond${bonusTxt}, lalu TEMPEL ${pid} di kolom PESAN.`,
+    };
+    showToast(`🔗 Saweria dibuka! ID ${pid} disalin — tempel di kolom PESAN Saweria.`);
+    startDiamondPoll();
     if (activeOverlayKind === "diamond") openDiamondOverlay(activeDiamondTab);
   }
   window.beliPaketDiamond = beliPaketDiamond;
@@ -3076,6 +3117,8 @@
     E.ensureDiamond(state);
     activeDiamondTab = tab === "tukar" ? "tukar" : "topup";
     const isTopup = activeDiamondTab === "topup";
+    const playerId = getPlayerId();
+    const uname = DB?.isAuthenticated?.() ? `@${DB.getUser()?.username}` : "";
     const adTarget = Math.max(1, Number(D.CONFIG.IKLAN_PER_DIAMOND) || 5);
     const adCount = Math.min(adTarget, Math.max(0, state.iklanDiamondCount || 0));
     const adPct = Math.round((adCount / adTarget) * 100);
@@ -3087,10 +3130,10 @@
         <div class="dm-pkg-name">${esc(p.nama)}</div>
         <div class="dm-pkg-amount">
           <b>${p.diamond}</b>${p.bonus > 0 ? `<span class="dm-pkg-bonus">+${p.bonus} Bonus</span>` : ""}
-          <span class="dm-pkg-unit">Diamond</span>
+          <span class="dm-pkg-unit">Diamond${p.bonus > 0 ? ` (Total ${p.total})` : ""}</span>
         </div>
         <div class="dm-pkg-desc">${esc(p.ket)}</div>
-        <button type="button" class="dm-btn-buy" data-paket-id="${esc(p.paketId)}" ${diamondBuyBusy ? "disabled" : ""}>
+        <button type="button" class="dm-btn-buy" data-paket-id="${esc(p.paketId)}">
           Beli • ${E.formatRp(p.harga)}
         </button>
       </div>`).join("");
@@ -3136,6 +3179,17 @@
 
     const bodyHtml = isTopup
       ? `
+        <div class="dm-pid-box">
+          <div class="dm-pid-info">
+            <div class="dm-pid-label">🆔 ID Pemain Kamu${uname ? ` <span class="dm-pid-user">(${esc(uname)})</span>` : ""}:</div>
+            <div class="dm-pid-hint">Masukkan ID ini pada kolom <b>PESAN</b> di Saweria agar Diamond masuk otomatis!</div>
+          </div>
+          <div class="dm-pid-actions">
+            <code class="dm-pid-code" id="txtPlayerId">${esc(playerId)}</code>
+            <button type="button" class="dm-btn-copy" id="btnCopyPlayerId">📋 Salin ID</button>
+            <button type="button" class="dm-btn-check" id="btnCheckSaweria" title="Cek pembayaran Saweria sekarang">🔄 Cek</button>
+          </div>
+        </div>
         ${lastTopupMsg ? `<div class="dm-feedback ${lastTopupMsg.ok ? "ok" : "err"}" style="margin-bottom:10px">${esc(lastTopupMsg.text)}</div>` : ""}
         <div class="dm-pkg-grid">${paketsHtml}</div>
         <div class="dm-sec-divider"><span>📺 Diamond Gratis dari Iklan</span></div>
@@ -3201,9 +3255,18 @@
     $("tabDmTopup").onclick = () => openDiamondOverlay("topup");
     $("tabDmTukar").onclick = () => openDiamondOverlay("tukar");
 
+    if ($("btnCopyPlayerId")) {
+      $("btnCopyPlayerId").onclick = () => copyPlayerId({ silent: false });
+    }
+    if ($("btnCheckSaweria")) {
+      $("btnCheckSaweria").onclick = () => cekDiamondSaweria({ manual: true });
+    }
+
     $("overlay").querySelectorAll("[data-paket-id]").forEach((btn) => {
       btn.onclick = () => beliPaketDiamond(btn.dataset.paketId);
     });
+
+    startDiamondPoll();
 
     if ($("btnWatchDiamondAd")) {
       $("btnWatchDiamondAd").onclick = () => {
@@ -3457,4 +3520,6 @@
   DB.checkStatus();
   renderTopBar();
   openMainMenuOverlay();
+  // Cek 1x otomatis saat halaman dimuat/di-refresh jika ada pending Diamond dari Saweria
+  setTimeout(() => { cekDiamondSaweria({ manual: false }); }, 800);
 })();
