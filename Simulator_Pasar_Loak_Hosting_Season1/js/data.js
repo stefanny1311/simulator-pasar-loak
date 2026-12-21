@@ -13,6 +13,8 @@ window.Loak.DATA = (() => {
     SAVE_VERSION: 2,
     UANG_AWAL: 250000,
     UTANG_AWAL: 10000000, // Target utama Season 1: Rp10 juta
+    DIAMOND_AWAL: 10,     // Bonus pemula mata uang premium
+    IKLAN_PER_DIAMOND: 5, // 5 iklan = +1 Diamond
     ENERGI_AWAL: 8,
     KAPASITAS_STOK_AWAL: 8,
     KAPASITAS_ETALASE_AWAL: 4,
@@ -28,6 +30,9 @@ window.Loak.DATA = (() => {
     DIRECT_AD_URL: "https://acidic-deal.com/DiSmf5", // Direct Link Iklan / Sponsor
     POPUP_AD_SCRIPT_URL: "https://bauval.org/14/4df68f468c1f32056176984055a76b3a", // Script iklan pop-up (jeda 7 menit)
     AD_INTERVAL_MIN: 7,       // Munculkan jeda iklan & pop-up setiap 7 menit
+    ADMIN_WA: "6285235605869", // Nomor WhatsApp Admin (format 628xxxxxxxxxx)
+    ADMIN_CHAT_URL: "",       // Opsional: isi link Telegram/IG/Discord Admin jika ada
+    ADMIN_NAME: "Admin Pasar Loak",
   };
 
   const KATEGORI = {
@@ -40,14 +45,14 @@ window.Loak.DATA = (() => {
   };
 
   // Rentang harga tiap rarity sesuai keseimbangan ekonomi:
-  // Level 1–15: Umum (1rb–12rb), Tidak Umum (13rb–44rb), Langka (45rb–70rb)
-  // Level 16–25+: Epik (71rb–100rb), Legendaris (101rb–160rb)
+  // Level 1–15: Umum (1,5rb–18rb), Tidak Umum (19,5rb–66rb), Langka (67,5rb–105rb)
+  // Level 16–25+: Epik (106,5rb–150rb), Legendaris (151,5rb–240rb)
   const RARITY = {
-    umum:       { nama: "Umum",       bobot: 62, warna: "#6b7280", hargaMin: 1000,   hargaMaks: 12000 },
-    tidak_umum: { nama: "Tidak Umum", bobot: 27, warna: "#2563eb", hargaMin: 13000,  hargaMaks: 44000 },
-    langka:     { nama: "Langka",     bobot: 11, warna: "#7c3aed", hargaMin: 45000,  hargaMaks: 70000 },
-    epik:       { nama: "Epik",       bobot: 72, warna: "#d97706", hargaMin: 71000,  hargaMaks: 100000 },
-    legendaris: { nama: "Legendaris", bobot: 28, warna: "#dc2626", hargaMin: 101000, hargaMaks: 160000 },
+    umum:       { nama: "Umum",       bobot: 62, warna: "#6b7280", hargaMin: 1500,   hargaMaks: 18000 },
+    tidak_umum: { nama: "Tidak Umum", bobot: 27, warna: "#2563eb", hargaMin: 19500,  hargaMaks: 66000 },
+    langka:     { nama: "Langka",     bobot: 11, warna: "#7c3aed", hargaMin: 67500,  hargaMaks: 105000 },
+    epik:       { nama: "Epik",       bobot: 72, warna: "#d97706", hargaMin: 106500,  hargaMaks: 150000 },
+    legendaris: { nama: "Legendaris", bobot: 28, warna: "#dc2626", hargaMin: 151500, hargaMaks: 240000 },
   };
 
   // Atribut tersembunyi yang memengaruhi nilai asli dan bisa memicu lore
@@ -159,7 +164,7 @@ window.Loak.DATA = (() => {
     },
   };
 
-  // Aksi restorasi di bengkel (biaya disesuaikan dengan skala harga barang Rp1rb–Rp160rb)
+  // Aksi restorasi di bengkel (biaya disesuaikan dengan skala harga barang Rp1,5rb–Rp240rb)
   const AKSI_RESTORASI = {
     bersihkan: { nama: "Bersihkan", ikon: "🧹", waktu: 1, biaya: 1000, risiko: 0.05, naik: 10, hapusPatina: false, ket: "Aman, mengangkat debu dan kotoran ringan." },
     poles:     { nama: "Poles",     ikon: "✨", waktu: 1, biaya: 2000, risiko: 0.10, naik: 14, hapusPatina: true,  ket: "Membuat mengilap. HATI-HATI: menghapus Patina Asli!" },
@@ -168,80 +173,80 @@ window.Loak.DATA = (() => {
   };
 
   // 62 Template barang dengan pembeda tema jelas:
-  // - Umum (1rb–12rb), Tidak Umum (13rb–44rb), Langka (45rb–70rb) [Lv.1–15]: Barang bekas / loak harian, elektronik & hobi (tidak harus antik).
-  // - Epik (71rb–100rb) & Legendaris (101rb–160rb) [Lv.16–25+]: Barang antik klasik, kolonial, Eropa, & pusaka koleksi bernilai sejarah!
+  // - Umum (1,5rb–18rb), Tidak Umum (19,5rb–66rb), Langka (67,5rb–105rb) [Lv.1–15]: Barang bekas / loak harian, elektronik & hobi (tidak harus antik).
+  // - Epik (106,5rb–150rb) & Legendaris (151,5rb–240rb) [Lv.16–25+]: Barang antik klasik, kolonial, Eropa, & pusaka koleksi bernilai sejarah!
   const TEMPLATES = [
-    // ================= UMUM (15) — Rp1.000 s/d Rp12.000 (Barang Bekas Harian) =================
-    { id: "gelas_kaleng", nama: "Mug Enamel Seng Bekas", ikon: "☕", kategori: "rumah", era: 2012, nilaiDasar: 2000, rarity: "umum", bobotMuncul: 12, bisaPalsu: false, rapuh: false, atributPossible: ["tanda_pabrik", "retak_halus"] },
-    { id: "komik_bekas", nama: "Tumpukan Komik & Majalah Bekas", ikon: "📚", kategori: "seni", era: 2010, nilaiDasar: 2500, rarity: "umum", bobotMuncul: 12, bisaPalsu: false, rapuh: false, atributPossible: ["tahun_awal", "surat_lama"] },
-    { id: "sandal_kulit", nama: "Sandal Kulit Pasar Loak", ikon: "🩴", kategori: "aksesoris", era: 2016, nilaiDasar: 3000, rarity: "umum", bobotMuncul: 11, bisaPalsu: false, rapuh: false, atributPossible: ["tanda_pabrik", "perbaikan_lama"] },
-    { id: "kaleng_biskuit", nama: "Kaleng Biskuit Keluarga", ikon: "🍪", kategori: "rumah", era: 2008, nilaiDasar: 3500, rarity: "umum", bobotMuncul: 11, bisaPalsu: false, rapuh: false, atributPossible: ["surat_lama", "tahun_awal"], lore: ["lore_kaleng_1"] },
-    { id: "senter_besi", nama: "Senter Besi Baterai Besar", ikon: "🔦", kategori: "elektronik", era: 2009, nilaiDasar: 4200, rarity: "umum", bobotMuncul: 11, bisaPalsu: false, rapuh: false, atributPossible: ["jenis_logam", "tabung_asli"] },
-    { id: "kaset_pop", nama: "Kaset Pita Musik Pop", ikon: "📼", kategori: "audio", era: 2004, nilaiDasar: 4800, rarity: "umum", bobotMuncul: 12, bisaPalsu: true, rapuh: false, atributPossible: ["segel_pabrik", "tahun_awal"] },
-    { id: "mainan_mobil", nama: "Mobil-mobilan Besi Diecast", ikon: "🚗", kategori: "seni", era: 2014, nilaiDasar: 5500, rarity: "umum", bobotMuncul: 11, bisaPalsu: true, rapuh: false, atributPossible: ["tanda_pabrik", "kelangkaan"] },
-    { id: "cangkir_keramik", nama: "Teko Teh Keramik Rumahan", ikon: "🫖", kategori: "rumah", era: 2011, nilaiDasar: 6200, rarity: "umum", bobotMuncul: 10, bisaPalsu: false, rapuh: true, atributPossible: ["tanda_pabrik", "retak_halus"] },
-    { id: "celengan_ayam", nama: "Celengan Ayam Gerabah", ikon: "🐓", kategori: "rumah", era: 2015, nilaiDasar: 6800, rarity: "umum", bobotMuncul: 10, bisaPalsu: false, rapuh: true, atributPossible: ["retak_halus", "ukiran_dalam"] },
-    { id: "jam_beker", nama: "Jam Beker Kamar Tidur", ikon: "⏰", kategori: "aksesoris", era: 2010, nilaiDasar: 7500, rarity: "umum", bobotMuncul: 10, bisaPalsu: false, rapuh: false, atributPossible: ["tanda_pabrik", "jenis_logam"] },
-    { id: "raket_badminton", nama: "Raket Badminton Bekas", ikon: "🏸", kategori: "aksesoris", era: 2016, nilaiDasar: 8200, rarity: "umum", bobotMuncul: 10, bisaPalsu: true, rapuh: false, atributPossible: ["tanda_pabrik", "perbaikan_lama"] },
-    { id: "setrika_arang", nama: "Setrika Besi Rumahan Bekas", ikon: "🔥", kategori: "rumah", era: 2005, nilaiDasar: 8800, rarity: "umum", bobotMuncul: 9, bisaPalsu: false, rapuh: false, atributPossible: ["jenis_logam", "tanda_pabrik"] },
-    { id: "rantang_enamel", nama: "Rantang Susun Piknik", ikon: "🥡", kategori: "rumah", era: 2011, nilaiDasar: 9500, rarity: "umum", bobotMuncul: 9, bisaPalsu: false, rapuh: false, atributPossible: ["tanda_pabrik", "retak_halus"] },
-    { id: "lampu_petromaks", nama: "Lampu Badai Kemah Bekas", ikon: "🏮", kategori: "rumah", era: 2013, nilaiDasar: 10300, rarity: "umum", bobotMuncul: 9, bisaPalsu: false, rapuh: true, atributPossible: ["jenis_logam", "retak_halus"] },
-    { id: "walkman_kaset", nama: "Pemutar Kaset Saku", ikon: "🎧", kategori: "elektronik", era: 2003, nilaiDasar: 11200, rarity: "umum", bobotMuncul: 8, bisaPalsu: true, rapuh: true, atributPossible: ["tanda_pabrik", "perbaikan_lama"] },
+    // ================= UMUM (15) — Rp1.500 s/d Rp18.000 (Barang Bekas Harian) =================
+    { id: "gelas_kaleng", nama: "Mug Enamel Seng Bekas", ikon: "☕", kategori: "rumah", era: 2012, nilaiDasar: 3000, rarity: "umum", bobotMuncul: 12, bisaPalsu: false, rapuh: false, atributPossible: ["tanda_pabrik", "retak_halus"] },
+    { id: "komik_bekas", nama: "Tumpukan Komik & Majalah Bekas", ikon: "📚", kategori: "seni", era: 2010, nilaiDasar: 3750, rarity: "umum", bobotMuncul: 12, bisaPalsu: false, rapuh: false, atributPossible: ["tahun_awal", "surat_lama"] },
+    { id: "sandal_kulit", nama: "Sandal Kulit Pasar Loak", ikon: "🩴", kategori: "aksesoris", era: 2016, nilaiDasar: 4500, rarity: "umum", bobotMuncul: 11, bisaPalsu: false, rapuh: false, atributPossible: ["tanda_pabrik", "perbaikan_lama"] },
+    { id: "kaleng_biskuit", nama: "Kaleng Biskuit Keluarga", ikon: "🍪", kategori: "rumah", era: 2008, nilaiDasar: 5250, rarity: "umum", bobotMuncul: 11, bisaPalsu: false, rapuh: false, atributPossible: ["surat_lama", "tahun_awal"], lore: ["lore_kaleng_1"] },
+    { id: "senter_besi", nama: "Senter Besi Baterai Besar", ikon: "🔦", kategori: "elektronik", era: 2009, nilaiDasar: 6300, rarity: "umum", bobotMuncul: 11, bisaPalsu: false, rapuh: false, atributPossible: ["jenis_logam", "tabung_asli"] },
+    { id: "kaset_pop", nama: "Kaset Pita Musik Pop", ikon: "📼", kategori: "audio", era: 2004, nilaiDasar: 7200, rarity: "umum", bobotMuncul: 12, bisaPalsu: true, rapuh: false, atributPossible: ["segel_pabrik", "tahun_awal"] },
+    { id: "mainan_mobil", nama: "Mobil-mobilan Besi Diecast", ikon: "🚗", kategori: "seni", era: 2014, nilaiDasar: 8250, rarity: "umum", bobotMuncul: 11, bisaPalsu: true, rapuh: false, atributPossible: ["tanda_pabrik", "kelangkaan"] },
+    { id: "cangkir_keramik", nama: "Teko Teh Keramik Rumahan", ikon: "🫖", kategori: "rumah", era: 2011, nilaiDasar: 9300, rarity: "umum", bobotMuncul: 10, bisaPalsu: false, rapuh: true, atributPossible: ["tanda_pabrik", "retak_halus"] },
+    { id: "celengan_ayam", nama: "Celengan Ayam Gerabah", ikon: "🐓", kategori: "rumah", era: 2015, nilaiDasar: 10200, rarity: "umum", bobotMuncul: 10, bisaPalsu: false, rapuh: true, atributPossible: ["retak_halus", "ukiran_dalam"] },
+    { id: "jam_beker", nama: "Jam Beker Kamar Tidur", ikon: "⏰", kategori: "aksesoris", era: 2010, nilaiDasar: 11250, rarity: "umum", bobotMuncul: 10, bisaPalsu: false, rapuh: false, atributPossible: ["tanda_pabrik", "jenis_logam"] },
+    { id: "raket_badminton", nama: "Raket Badminton Bekas", ikon: "🏸", kategori: "aksesoris", era: 2016, nilaiDasar: 12300, rarity: "umum", bobotMuncul: 10, bisaPalsu: true, rapuh: false, atributPossible: ["tanda_pabrik", "perbaikan_lama"] },
+    { id: "setrika_arang", nama: "Setrika Besi Rumahan Bekas", ikon: "🔥", kategori: "rumah", era: 2005, nilaiDasar: 13200, rarity: "umum", bobotMuncul: 9, bisaPalsu: false, rapuh: false, atributPossible: ["jenis_logam", "tanda_pabrik"] },
+    { id: "rantang_enamel", nama: "Rantang Susun Piknik", ikon: "🥡", kategori: "rumah", era: 2011, nilaiDasar: 14250, rarity: "umum", bobotMuncul: 9, bisaPalsu: false, rapuh: false, atributPossible: ["tanda_pabrik", "retak_halus"] },
+    { id: "lampu_petromaks", nama: "Lampu Badai Kemah Bekas", ikon: "🏮", kategori: "rumah", era: 2013, nilaiDasar: 15450, rarity: "umum", bobotMuncul: 9, bisaPalsu: false, rapuh: true, atributPossible: ["jenis_logam", "retak_halus"] },
+    { id: "walkman_kaset", nama: "Pemutar Kaset Saku", ikon: "🎧", kategori: "elektronik", era: 2003, nilaiDasar: 16800, rarity: "umum", bobotMuncul: 8, bisaPalsu: true, rapuh: true, atributPossible: ["tanda_pabrik", "perbaikan_lama"] },
 
-    // ================= TIDAK UMUM (13) — Rp13.000 s/d Rp44.000 (Barang Loak Fungsional & Hobi) =================
-    { id: "kipas_meja", nama: "Kipas Angin Meja Bekas", ikon: "🌀", kategori: "elektronik", era: 2012, nilaiDasar: 15000, rarity: "tidak_umum", bobotMuncul: 11, bisaPalsu: false, rapuh: false, atributPossible: ["tabung_asli", "perbaikan_lama"] },
-    { id: "telepon_putar", nama: "Telepon Rumah Putar", ikon: "☎️", kategori: "elektronik", era: 1998, nilaiDasar: 17500, rarity: "tidak_umum", bobotMuncul: 10, bisaPalsu: true, rapuh: false, atributPossible: ["tanda_pabrik", "tabung_asli", "perbaikan_lama"] },
-    { id: "termos_jadul", nama: "Termos Air Panas Jadul", ikon: "🍶", kategori: "rumah", era: 2006, nilaiDasar: 20000, rarity: "tidak_umum", bobotMuncul: 10, bisaPalsu: false, rapuh: true, atributPossible: ["tanda_pabrik", "retak_halus"] },
-    { id: "piringan_dangdut", nama: "Piringan Hitam Musik Lawas", ikon: "💿", kategori: "audio", era: 1995, nilaiDasar: 22500, rarity: "tidak_umum", bobotMuncul: 9, bisaPalsu: true, rapuh: true, atributPossible: ["tahun_awal", "retak_halus", "segel_pabrik"] },
-    { id: "blender_kaca", nama: "Blender Tabung Kaca Bekas", ikon: "🥤", kategori: "rumah", era: 2013, nilaiDasar: 25000, rarity: "tidak_umum", bobotMuncul: 10, bisaPalsu: false, rapuh: true, atributPossible: ["tabung_asli", "retak_halus"] },
-    { id: "timbangan_dapur", nama: "Timbangan Dapur Besi", ikon: "⚖️", kategori: "rumah", era: 2007, nilaiDasar: 27500, rarity: "tidak_umum", bobotMuncul: 9, bisaPalsu: false, rapuh: false, atributPossible: ["jenis_logam", "tanda_pabrik"] },
-    { id: "kamera_saku", nama: "Kamera Digicam Saku 2000-an", ikon: "📸", kategori: "kamera", era: 2006, nilaiDasar: 30000, rarity: "tidak_umum", bobotMuncul: 10, bisaPalsu: true, rapuh: true, atributPossible: ["tanda_pabrik", "segel_pabrik", "retak_halus"] },
-    { id: "sepatu_kulit", nama: "Sepatu Boots Kulit Loak", ikon: "👞", kategori: "aksesoris", era: 2015, nilaiDasar: 32500, rarity: "tidak_umum", bobotMuncul: 9, bisaPalsu: true, rapuh: false, atributPossible: ["tanda_pabrik", "perbaikan_lama"] },
-    { id: "sepeda_onthel", nama: "Lampu & Bel Sepeda Bekas", ikon: "🚲", kategori: "aksesoris", era: 2005, nilaiDasar: 35000, rarity: "tidak_umum", bobotMuncul: 8, bisaPalsu: false, rapuh: false, atributPossible: ["jenis_logam", "ukiran_dalam"] },
-    { id: "koper_kulit", nama: "Koper Kabin Lawas Bekas", ikon: "🧳", kategori: "rumah", era: 2011, nilaiDasar: 37500, rarity: "tidak_umum", bobotMuncul: 9, bisaPalsu: false, rapuh: false, atributPossible: ["surat_lama", "tanda_pabrik"] },
-    { id: "jam_dinding_kayu", nama: "Jam Dinding Kayu Ruang Tamu", ikon: "🕒", kategori: "aksesoris", era: 2004, nilaiDasar: 39500, rarity: "tidak_umum", bobotMuncul: 8, bisaPalsu: true, rapuh: true, atributPossible: ["ukiran_dalam", "perbaikan_lama"] },
-    { id: "jaket_kulit", nama: "Jaket Kulit Thrifting Motor", ikon: "🧥", kategori: "aksesoris", era: 2014, nilaiDasar: 41500, rarity: "tidak_umum", bobotMuncul: 8, bisaPalsu: true, rapuh: false, atributPossible: ["tanda_pabrik", "kelangkaan"] },
-    { id: "gitar_akustik", nama: "Gitar Akustik Kayu Bekas", ikon: "🎸", kategori: "audio", era: 2012, nilaiDasar: 43000, rarity: "tidak_umum", bobotMuncul: 8, bisaPalsu: true, rapuh: true, atributPossible: ["tanda_tangan", "retak_halus"] },
+    // ================= TIDAK UMUM (13) — Rp19.500 s/d Rp66.000 (Barang Loak Fungsional & Hobi) =================
+    { id: "kipas_meja", nama: "Kipas Angin Meja Bekas", ikon: "🌀", kategori: "elektronik", era: 2012, nilaiDasar: 22500, rarity: "tidak_umum", bobotMuncul: 11, bisaPalsu: false, rapuh: false, atributPossible: ["tabung_asli", "perbaikan_lama"] },
+    { id: "telepon_putar", nama: "Telepon Rumah Putar", ikon: "☎️", kategori: "elektronik", era: 1998, nilaiDasar: 26250, rarity: "tidak_umum", bobotMuncul: 10, bisaPalsu: true, rapuh: false, atributPossible: ["tanda_pabrik", "tabung_asli", "perbaikan_lama"] },
+    { id: "termos_jadul", nama: "Termos Air Panas Jadul", ikon: "🍶", kategori: "rumah", era: 2006, nilaiDasar: 30000, rarity: "tidak_umum", bobotMuncul: 10, bisaPalsu: false, rapuh: true, atributPossible: ["tanda_pabrik", "retak_halus"] },
+    { id: "piringan_dangdut", nama: "Piringan Hitam Musik Lawas", ikon: "💿", kategori: "audio", era: 1995, nilaiDasar: 33750, rarity: "tidak_umum", bobotMuncul: 9, bisaPalsu: true, rapuh: true, atributPossible: ["tahun_awal", "retak_halus", "segel_pabrik"] },
+    { id: "blender_kaca", nama: "Blender Tabung Kaca Bekas", ikon: "🥤", kategori: "rumah", era: 2013, nilaiDasar: 37500, rarity: "tidak_umum", bobotMuncul: 10, bisaPalsu: false, rapuh: true, atributPossible: ["tabung_asli", "retak_halus"] },
+    { id: "timbangan_dapur", nama: "Timbangan Dapur Besi", ikon: "⚖️", kategori: "rumah", era: 2007, nilaiDasar: 41250, rarity: "tidak_umum", bobotMuncul: 9, bisaPalsu: false, rapuh: false, atributPossible: ["jenis_logam", "tanda_pabrik"] },
+    { id: "kamera_saku", nama: "Kamera Digicam Saku 2000-an", ikon: "📸", kategori: "kamera", era: 2006, nilaiDasar: 45000, rarity: "tidak_umum", bobotMuncul: 10, bisaPalsu: true, rapuh: true, atributPossible: ["tanda_pabrik", "segel_pabrik", "retak_halus"] },
+    { id: "sepatu_kulit", nama: "Sepatu Boots Kulit Loak", ikon: "👞", kategori: "aksesoris", era: 2015, nilaiDasar: 48750, rarity: "tidak_umum", bobotMuncul: 9, bisaPalsu: true, rapuh: false, atributPossible: ["tanda_pabrik", "perbaikan_lama"] },
+    { id: "sepeda_onthel", nama: "Lampu & Bel Sepeda Bekas", ikon: "🚲", kategori: "aksesoris", era: 2005, nilaiDasar: 52500, rarity: "tidak_umum", bobotMuncul: 8, bisaPalsu: false, rapuh: false, atributPossible: ["jenis_logam", "ukiran_dalam"] },
+    { id: "koper_kulit", nama: "Koper Kabin Lawas Bekas", ikon: "🧳", kategori: "rumah", era: 2011, nilaiDasar: 56250, rarity: "tidak_umum", bobotMuncul: 9, bisaPalsu: false, rapuh: false, atributPossible: ["surat_lama", "tanda_pabrik"] },
+    { id: "jam_dinding_kayu", nama: "Jam Dinding Kayu Ruang Tamu", ikon: "🕒", kategori: "aksesoris", era: 2004, nilaiDasar: 59250, rarity: "tidak_umum", bobotMuncul: 8, bisaPalsu: true, rapuh: true, atributPossible: ["ukiran_dalam", "perbaikan_lama"] },
+    { id: "jaket_kulit", nama: "Jaket Kulit Thrifting Motor", ikon: "🧥", kategori: "aksesoris", era: 2014, nilaiDasar: 62250, rarity: "tidak_umum", bobotMuncul: 8, bisaPalsu: true, rapuh: false, atributPossible: ["tanda_pabrik", "kelangkaan"] },
+    { id: "gitar_akustik", nama: "Gitar Akustik Kayu Bekas", ikon: "🎸", kategori: "audio", era: 2012, nilaiDasar: 64500, rarity: "tidak_umum", bobotMuncul: 8, bisaPalsu: true, rapuh: true, atributPossible: ["tanda_tangan", "retak_halus"] },
 
-    // ================= LANGKA (11) — Rp45.000 s/d Rp70.000 (Barang Loak Pilihan & Elektronik Hobi) =================
-    { id: "konsol_retro", nama: "Konsol Game TV Kaset Bekas", ikon: "🎮", kategori: "elektronik", era: 1998, nilaiDasar: 47000, rarity: "langka", bobotMuncul: 10, bisaPalsu: true, rapuh: true, atributPossible: ["tabung_asli", "segel_pabrik"] },
-    { id: "mesin_ketik", nama: "Mesin Ketik Kantor Manual", ikon: "⌨️", kategori: "seni", era: 1989, nilaiDasar: 49500, rarity: "langka", bobotMuncul: 10, bisaPalsu: false, rapuh: false, atributPossible: ["tanda_pabrik", "naskah_terlipat"], lore: ["lore_ketik_1"] },
-    { id: "speaker_kayu", nama: "Sepasang Speaker Kayu Aktif", ikon: "🔊", kategori: "audio", era: 2005, nilaiDasar: 52000, rarity: "langka", bobotMuncul: 9, bisaPalsu: true, rapuh: false, atributPossible: ["tabung_asli", "tanda_pabrik"] },
-    { id: "lampu_belajar", nama: "Lampu Meja Baca Kap Hijau", ikon: "🛋️", kategori: "rumah", era: 2002, nilaiDasar: 54500, rarity: "langka", bobotMuncul: 9, bisaPalsu: true, rapuh: true, atributPossible: ["jenis_logam", "retak_halus"] },
-    { id: "radio_tabung", nama: "Radio Kayu Retro Bekas", ikon: "📻", kategori: "elektronik", era: 1986, nilaiDasar: 56500, rarity: "langka", bobotMuncul: 10, bisaPalsu: true, rapuh: true, atributPossible: ["tabung_asli", "segel_pabrik", "stiker_rri"], lore: ["lore_radio_1"] },
-    { id: "teropong_lapangan", nama: "Teropong Binokular Lapangan", ikon: "🔭", kategori: "kamera", era: 2008, nilaiDasar: 58500, rarity: "langka", bobotMuncul: 9, bisaPalsu: true, rapuh: true, atributPossible: ["tanda_pabrik", "retak_halus"] },
-    { id: "jam_saku_perak", nama: "Jam Tangan Otomatis Baja", ikon: "⌚", kategori: "aksesoris", era: 1999, nilaiDasar: 61000, rarity: "langka", bobotMuncul: 8, bisaPalsu: true, rapuh: true, atributPossible: ["jenis_logam", "ukiran_dalam", "kelangkaan"] },
-    { id: "tv_tabung_mini", nama: "TV Tabung Portabel 14 Inci", ikon: "📺", kategori: "elektronik", era: 1997, nilaiDasar: 63000, rarity: "langka", bobotMuncul: 8, bisaPalsu: false, rapuh: true, atributPossible: ["tabung_asli", "segel_pabrik"] },
-    { id: "kamera_kodak", nama: "Kamera SLR Film Mekanik", ikon: "📷", kategori: "kamera", era: 1992, nilaiDasar: 65500, rarity: "langka", bobotMuncul: 8, bisaPalsu: true, rapuh: true, atributPossible: ["rol_film", "tahun_awal"], lore: ["lore_kodak_1"] },
-    { id: "mesin_jahit", nama: "Mesin Jahit Meja Besi Bekas", ikon: "🧵", kategori: "rumah", era: 1996, nilaiDasar: 67500, rarity: "langka", bobotMuncul: 8, bisaPalsu: false, rapuh: false, atributPossible: ["jenis_logam", "tanda_pabrik"] },
-    { id: "catur_jati", nama: "Papan Catur Kayu Jati Lipat", ikon: "♟️", kategori: "seni", era: 2004, nilaiDasar: 69000, rarity: "langka", bobotMuncul: 8, bisaPalsu: false, rapuh: false, atributPossible: ["ukiran_dalam", "kelangkaan"] },
+    // ================= LANGKA (11) — Rp67.500 s/d Rp105.000 (Barang Loak Pilihan & Elektronik Hobi) =================
+    { id: "konsol_retro", nama: "Konsol Game TV Kaset Bekas", ikon: "🎮", kategori: "elektronik", era: 1998, nilaiDasar: 70500, rarity: "langka", bobotMuncul: 10, bisaPalsu: true, rapuh: true, atributPossible: ["tabung_asli", "segel_pabrik"] },
+    { id: "mesin_ketik", nama: "Mesin Ketik Kantor Manual", ikon: "⌨️", kategori: "seni", era: 1989, nilaiDasar: 74250, rarity: "langka", bobotMuncul: 10, bisaPalsu: false, rapuh: false, atributPossible: ["tanda_pabrik", "naskah_terlipat"], lore: ["lore_ketik_1"] },
+    { id: "speaker_kayu", nama: "Sepasang Speaker Kayu Aktif", ikon: "🔊", kategori: "audio", era: 2005, nilaiDasar: 78000, rarity: "langka", bobotMuncul: 9, bisaPalsu: true, rapuh: false, atributPossible: ["tabung_asli", "tanda_pabrik"] },
+    { id: "lampu_belajar", nama: "Lampu Meja Baca Kap Hijau", ikon: "🛋️", kategori: "rumah", era: 2002, nilaiDasar: 81750, rarity: "langka", bobotMuncul: 9, bisaPalsu: true, rapuh: true, atributPossible: ["jenis_logam", "retak_halus"] },
+    { id: "radio_tabung", nama: "Radio Kayu Retro Bekas", ikon: "📻", kategori: "elektronik", era: 1986, nilaiDasar: 84750, rarity: "langka", bobotMuncul: 10, bisaPalsu: true, rapuh: true, atributPossible: ["tabung_asli", "segel_pabrik", "stiker_rri"], lore: ["lore_radio_1"] },
+    { id: "teropong_lapangan", nama: "Teropong Binokular Lapangan", ikon: "🔭", kategori: "kamera", era: 2008, nilaiDasar: 87750, rarity: "langka", bobotMuncul: 9, bisaPalsu: true, rapuh: true, atributPossible: ["tanda_pabrik", "retak_halus"] },
+    { id: "jam_saku_perak", nama: "Jam Tangan Otomatis Baja", ikon: "⌚", kategori: "aksesoris", era: 1999, nilaiDasar: 91500, rarity: "langka", bobotMuncul: 8, bisaPalsu: true, rapuh: true, atributPossible: ["jenis_logam", "ukiran_dalam", "kelangkaan"] },
+    { id: "tv_tabung_mini", nama: "TV Tabung Portabel 14 Inci", ikon: "📺", kategori: "elektronik", era: 1997, nilaiDasar: 94500, rarity: "langka", bobotMuncul: 8, bisaPalsu: false, rapuh: true, atributPossible: ["tabung_asli", "segel_pabrik"] },
+    { id: "kamera_kodak", nama: "Kamera SLR Film Mekanik", ikon: "📷", kategori: "kamera", era: 1992, nilaiDasar: 98250, rarity: "langka", bobotMuncul: 8, bisaPalsu: true, rapuh: true, atributPossible: ["rol_film", "tahun_awal"], lore: ["lore_kodak_1"] },
+    { id: "mesin_jahit", nama: "Mesin Jahit Meja Besi Bekas", ikon: "🧵", kategori: "rumah", era: 1996, nilaiDasar: 101250, rarity: "langka", bobotMuncul: 8, bisaPalsu: false, rapuh: false, atributPossible: ["jenis_logam", "tanda_pabrik"] },
+    { id: "catur_jati", nama: "Papan Catur Kayu Jati Lipat", ikon: "♟️", kategori: "seni", era: 2004, nilaiDasar: 103500, rarity: "langka", bobotMuncul: 8, bisaPalsu: false, rapuh: false, atributPossible: ["ukiran_dalam", "kelangkaan"] },
 
-    // ================= EPIK (12) — Rp71.000 s/d Rp100.000 (Barang Antik Klasik — Muncul di Lv.16–25+) =================
-    { id: "sendok_garpu_perak", nama: "Set Sendok & Garpu Perak Antik", ikon: "🍴", kategori: "rumah", era: 1918, nilaiDasar: 73000, rarity: "epik", bobotMuncul: 10, bisaPalsu: true, rapuh: false, atributPossible: ["jenis_logam", "ukiran_dalam", "patina"] },
-    { id: "tempat_lilin_kuningan", nama: "Tempat Lilin Kuningan Antik", ikon: "🕯️", kategori: "rumah", era: 1910, nilaiDasar: 75500, rarity: "epik", bobotMuncul: 10, bisaPalsu: true, rapuh: false, atributPossible: ["jenis_logam", "patina", "tanda_pabrik"] },
-    { id: "vinyl_band_lokal", nama: "Piringan Hitam Keroncong 1930-an", ikon: "🎶", kategori: "audio", era: 1936, nilaiDasar: 78000, rarity: "epik", bobotMuncul: 9, bisaPalsu: true, rapuh: true, atributPossible: ["tanda_tangan", "kelangkaan", "tahun_awal"] },
-    { id: "gilingan_kopi_antik", nama: "Penggiling Kopi Engkol Kayu Antik", ikon: "☕", kategori: "rumah", era: 1915, nilaiDasar: 80500, rarity: "epik", bobotMuncul: 10, bisaPalsu: true, rapuh: false, atributPossible: ["tabung_asli", "tanda_pabrik", "patina"] },
-    { id: "guci_keramik_biru", nama: "Guci Porselen Biru Putih Kuno", ikon: "🏺", kategori: "rumah", era: 1905, nilaiDasar: 83000, rarity: "epik", bobotMuncul: 9, bisaPalsu: true, rapuh: true, atributPossible: ["tanda_pabrik", "patina", "retak_halus"] },
-    { id: "cermin_perak_antik", nama: "Cermin Rias Perak Ukir Barok", ikon: "🪞", kategori: "aksesoris", era: 1912, nilaiDasar: 85500, rarity: "epik", bobotMuncul: 9, bisaPalsu: true, rapuh: true, atributPossible: ["jenis_logam", "ukiran_dalam", "patina"] },
-    { id: "kamera_tlr", nama: "Kamera Antik Lensa Kembar (TLR)", ikon: "📷", kategori: "kamera", era: 1949, nilaiDasar: 88000, rarity: "epik", bobotMuncul: 9, bisaPalsu: true, rapuh: true, atributPossible: ["rol_film", "segel_pabrik", "tahun_awal"] },
-    { id: "nampan_perak_ukir", nama: "Nampan Perak Ukir Gagang Klasik", ikon: "🪙", kategori: "rumah", era: 1904, nilaiDasar: 90500, rarity: "epik", bobotMuncul: 10, bisaPalsu: true, rapuh: false, atributPossible: ["jenis_logam", "ukiran_dalam", "patina"] },
-    { id: "lonceng_meja_kuningan", nama: "Lonceng Meja Kuningan Kolonial", ikon: "🔔", kategori: "aksesoris", era: 1909, nilaiDasar: 92500, rarity: "epik", bobotMuncul: 8, bisaPalsu: true, rapuh: false, atributPossible: ["jenis_logam", "tahun_awal", "patina"] },
-    { id: "gramofon_kuningan", nama: "Gramofon Corong Kuningan Antik", ikon: "🎺", kategori: "audio", era: 1928, nilaiDasar: 95000, rarity: "epik", bobotMuncul: 8, bisaPalsu: true, rapuh: true, atributPossible: ["jenis_logam", "tabung_asli", "patina"] },
-    { id: "teko_perak_kolonial", nama: "Teko Perak Ukir Bangsawan", ikon: "🫖", kategori: "rumah", era: 1902, nilaiDasar: 97000, rarity: "epik", bobotMuncul: 8, bisaPalsu: true, rapuh: false, atributPossible: ["jenis_logam", "ukiran_dalam", "patina"] },
-    { id: "lukisan_pemandangan", nama: "Lukisan Klasik Hindia Mooi Indie", ikon: "🖼️", kategori: "seni", era: 1934, nilaiDasar: 99000, rarity: "epik", bobotMuncul: 8, bisaPalsu: true, rapuh: true, atributPossible: ["tanda_tangan", "perbaikan_lama", "patina"], lore: ["lore_lukisan_1"] },
+    // ================= EPIK (12) — Rp106.500 s/d Rp150.000 (Barang Antik Klasik — Muncul di Lv.16–25+) =================
+    { id: "sendok_garpu_perak", nama: "Set Sendok & Garpu Perak Antik", ikon: "🍴", kategori: "rumah", era: 1918, nilaiDasar: 109500, rarity: "epik", bobotMuncul: 10, bisaPalsu: true, rapuh: false, atributPossible: ["jenis_logam", "ukiran_dalam", "patina"] },
+    { id: "tempat_lilin_kuningan", nama: "Tempat Lilin Kuningan Antik", ikon: "🕯️", kategori: "rumah", era: 1910, nilaiDasar: 113250, rarity: "epik", bobotMuncul: 10, bisaPalsu: true, rapuh: false, atributPossible: ["jenis_logam", "patina", "tanda_pabrik"] },
+    { id: "vinyl_band_lokal", nama: "Piringan Hitam Keroncong 1930-an", ikon: "🎶", kategori: "audio", era: 1936, nilaiDasar: 117000, rarity: "epik", bobotMuncul: 9, bisaPalsu: true, rapuh: true, atributPossible: ["tanda_tangan", "kelangkaan", "tahun_awal"] },
+    { id: "gilingan_kopi_antik", nama: "Penggiling Kopi Engkol Kayu Antik", ikon: "☕", kategori: "rumah", era: 1915, nilaiDasar: 120750, rarity: "epik", bobotMuncul: 10, bisaPalsu: true, rapuh: false, atributPossible: ["tabung_asli", "tanda_pabrik", "patina"] },
+    { id: "guci_keramik_biru", nama: "Guci Porselen Biru Putih Kuno", ikon: "🏺", kategori: "rumah", era: 1905, nilaiDasar: 124500, rarity: "epik", bobotMuncul: 9, bisaPalsu: true, rapuh: true, atributPossible: ["tanda_pabrik", "patina", "retak_halus"] },
+    { id: "cermin_perak_antik", nama: "Cermin Rias Perak Ukir Barok", ikon: "🪞", kategori: "aksesoris", era: 1912, nilaiDasar: 128250, rarity: "epik", bobotMuncul: 9, bisaPalsu: true, rapuh: true, atributPossible: ["jenis_logam", "ukiran_dalam", "patina"] },
+    { id: "kamera_tlr", nama: "Kamera Antik Lensa Kembar (TLR)", ikon: "📷", kategori: "kamera", era: 1949, nilaiDasar: 132000, rarity: "epik", bobotMuncul: 9, bisaPalsu: true, rapuh: true, atributPossible: ["rol_film", "segel_pabrik", "tahun_awal"] },
+    { id: "nampan_perak_ukir", nama: "Nampan Perak Ukir Gagang Klasik", ikon: "🪙", kategori: "rumah", era: 1904, nilaiDasar: 135750, rarity: "epik", bobotMuncul: 10, bisaPalsu: true, rapuh: false, atributPossible: ["jenis_logam", "ukiran_dalam", "patina"] },
+    { id: "lonceng_meja_kuningan", nama: "Lonceng Meja Kuningan Kolonial", ikon: "🔔", kategori: "aksesoris", era: 1909, nilaiDasar: 138750, rarity: "epik", bobotMuncul: 8, bisaPalsu: true, rapuh: false, atributPossible: ["jenis_logam", "tahun_awal", "patina"] },
+    { id: "gramofon_kuningan", nama: "Gramofon Corong Kuningan Antik", ikon: "🎺", kategori: "audio", era: 1928, nilaiDasar: 142500, rarity: "epik", bobotMuncul: 8, bisaPalsu: true, rapuh: true, atributPossible: ["jenis_logam", "tabung_asli", "patina"] },
+    { id: "teko_perak_kolonial", nama: "Teko Perak Ukir Bangsawan", ikon: "🫖", kategori: "rumah", era: 1902, nilaiDasar: 145500, rarity: "epik", bobotMuncul: 8, bisaPalsu: true, rapuh: false, atributPossible: ["jenis_logam", "ukiran_dalam", "patina"] },
+    { id: "lukisan_pemandangan", nama: "Lukisan Klasik Hindia Mooi Indie", ikon: "🖼️", kategori: "seni", era: 1934, nilaiDasar: 148500, rarity: "epik", bobotMuncul: 8, bisaPalsu: true, rapuh: true, atributPossible: ["tanda_tangan", "perbaikan_lama", "patina"], lore: ["lore_lukisan_1"] },
 
-    // ================= LEGENDARIS (11) — Rp101.000 s/d Rp160.000 (Barang Antik Pusaka & Bangsawan — Muncul di Lv.16–25+) =================
-    { id: "kitab_kulit_kuno", nama: "Kitab Manuskrip Sampul Kulit Tua", ikon: "📖", kategori: "seni", era: 1878, nilaiDasar: 106000, rarity: "legendaris", bobotMuncul: 10, bisaPalsu: true, rapuh: true, atributPossible: ["naskah_terlipat", "tanda_tangan", "tahun_awal"] },
-    { id: "uang_kuno_voc", nama: "Kotak Koin Emas & Perak VOC", ikon: "🪙", kategori: "seni", era: 1790, nilaiDasar: 112000, rarity: "legendaris", bobotMuncul: 9, bisaPalsu: true, rapuh: false, atributPossible: ["jenis_logam", "tahun_awal", "kelangkaan", "patina"] },
-    { id: "keris_pusaka_mini", nama: "Kompas & Peta Pelayaran Kuno", ikon: "🧭", kategori: "seni", era: 1892, nilaiDasar: 118000, rarity: "legendaris", bobotMuncul: 9, bisaPalsu: true, rapuh: true, atributPossible: ["jenis_logam", "ukiran_dalam", "kelangkaan", "patina"] },
-    { id: "teropong_kapten", nama: "Teropong Bintang Kuningan Kapten", ikon: "🔭", kategori: "kamera", era: 1885, nilaiDasar: 124000, rarity: "legendaris", bobotMuncul: 9, bisaPalsu: true, rapuh: true, atributPossible: ["jenis_logam", "ukiran_dalam", "patina"] },
-    { id: "jam_mantel_eropa", nama: "Jam Meja Perunggu Ukir Eropa", ikon: "🕰️", kategori: "aksesoris", era: 1898, nilaiDasar: 130000, rarity: "legendaris", bobotMuncul: 9, bisaPalsu: true, rapuh: true, atributPossible: ["jenis_logam", "ukiran_dalam", "tahun_awal", "patina"] },
-    { id: "globe_kuningan_tua", nama: "Bola Dunia Peta Kuno Kuningan", ikon: "🌍", kategori: "seni", era: 1888, nilaiDasar: 136000, rarity: "legendaris", bobotMuncul: 8, bisaPalsu: true, rapuh: true, atributPossible: ["jenis_logam", "tahun_awal", "patina"] },
-    { id: "proyektor_bioskop", nama: "Proyektor Bioskop Seluloid 1920", ikon: "📽️", kategori: "elektronik", era: 1924, nilaiDasar: 141000, rarity: "legendaris", bobotMuncul: 8, bisaPalsu: true, rapuh: true, atributPossible: ["tabung_asli", "segel_pabrik", "kelangkaan"] },
-    { id: "kotak_musik_emas", nama: "Kotak Musik Silinder Emas Eropa", ikon: "🎼", kategori: "audio", era: 1890, nilaiDasar: 146000, rarity: "legendaris", bobotMuncul: 8, bisaPalsu: true, rapuh: true, atributPossible: ["tabung_asli", "ukiran_dalam", "kelangkaan"] },
-    { id: "kursi_ukir_viktoria", nama: "Kursi Ukir Viktoria Motif Bunga", ikon: "🪑", kategori: "rumah", era: 1882, nilaiDasar: 151000, rarity: "legendaris", bobotMuncul: 9, bisaPalsu: true, rapuh: false, atributPossible: ["ukiran_dalam", "kelangkaan", "patina"] },
-    { id: "wayang_emas_kuno", nama: "Wayang Kulit Prada Emas Keraton", ikon: "🎭", kategori: "seni", era: 1880, nilaiDasar: 155000, rarity: "legendaris", bobotMuncul: 7, bisaPalsu: true, rapuh: true, atributPossible: ["tanda_tangan", "kelangkaan", "patina"] },
-    { id: "keris_pamor_sepuh", nama: "Keris Pusaka Warangka Kayu Ukir", ikon: "🗡️", kategori: "seni", era: 1845, nilaiDasar: 158000, rarity: "legendaris", bobotMuncul: 7, bisaPalsu: true, rapuh: false, atributPossible: ["jenis_logam", "ukiran_dalam", "kelangkaan", "patina"] },
+    // ================= LEGENDARIS (11) — Rp151.500 s/d Rp240.000 (Barang Antik Pusaka & Bangsawan — Muncul di Lv.16–25+) =================
+    { id: "kitab_kulit_kuno", nama: "Kitab Manuskrip Sampul Kulit Tua", ikon: "📖", kategori: "seni", era: 1878, nilaiDasar: 159000, rarity: "legendaris", bobotMuncul: 10, bisaPalsu: true, rapuh: true, atributPossible: ["naskah_terlipat", "tanda_tangan", "tahun_awal"] },
+    { id: "uang_kuno_voc", nama: "Kotak Koin Emas & Perak VOC", ikon: "🪙", kategori: "seni", era: 1790, nilaiDasar: 168000, rarity: "legendaris", bobotMuncul: 9, bisaPalsu: true, rapuh: false, atributPossible: ["jenis_logam", "tahun_awal", "kelangkaan", "patina"] },
+    { id: "keris_pusaka_mini", nama: "Kompas & Peta Pelayaran Kuno", ikon: "🧭", kategori: "seni", era: 1892, nilaiDasar: 177000, rarity: "legendaris", bobotMuncul: 9, bisaPalsu: true, rapuh: true, atributPossible: ["jenis_logam", "ukiran_dalam", "kelangkaan", "patina"] },
+    { id: "teropong_kapten", nama: "Teropong Bintang Kuningan Kapten", ikon: "🔭", kategori: "kamera", era: 1885, nilaiDasar: 186000, rarity: "legendaris", bobotMuncul: 9, bisaPalsu: true, rapuh: true, atributPossible: ["jenis_logam", "ukiran_dalam", "patina"] },
+    { id: "jam_mantel_eropa", nama: "Jam Meja Perunggu Ukir Eropa", ikon: "🕰️", kategori: "aksesoris", era: 1898, nilaiDasar: 195000, rarity: "legendaris", bobotMuncul: 9, bisaPalsu: true, rapuh: true, atributPossible: ["jenis_logam", "ukiran_dalam", "tahun_awal", "patina"] },
+    { id: "globe_kuningan_tua", nama: "Bola Dunia Peta Kuno Kuningan", ikon: "🌍", kategori: "seni", era: 1888, nilaiDasar: 204000, rarity: "legendaris", bobotMuncul: 8, bisaPalsu: true, rapuh: true, atributPossible: ["jenis_logam", "tahun_awal", "patina"] },
+    { id: "proyektor_bioskop", nama: "Proyektor Bioskop Seluloid 1920", ikon: "📽️", kategori: "elektronik", era: 1924, nilaiDasar: 211500, rarity: "legendaris", bobotMuncul: 8, bisaPalsu: true, rapuh: true, atributPossible: ["tabung_asli", "segel_pabrik", "kelangkaan"] },
+    { id: "kotak_musik_emas", nama: "Kotak Musik Silinder Emas Eropa", ikon: "🎼", kategori: "audio", era: 1890, nilaiDasar: 219000, rarity: "legendaris", bobotMuncul: 8, bisaPalsu: true, rapuh: true, atributPossible: ["tabung_asli", "ukiran_dalam", "kelangkaan"] },
+    { id: "kursi_ukir_viktoria", nama: "Kursi Ukir Viktoria Motif Bunga", ikon: "🪑", kategori: "rumah", era: 1882, nilaiDasar: 226500, rarity: "legendaris", bobotMuncul: 9, bisaPalsu: true, rapuh: false, atributPossible: ["ukiran_dalam", "kelangkaan", "patina"] },
+    { id: "wayang_emas_kuno", nama: "Wayang Kulit Prada Emas Keraton", ikon: "🎭", kategori: "seni", era: 1880, nilaiDasar: 232500, rarity: "legendaris", bobotMuncul: 7, bisaPalsu: true, rapuh: true, atributPossible: ["tanda_tangan", "kelangkaan", "patina"] },
+    { id: "keris_pamor_sepuh", nama: "Keris Pusaka Warangka Kayu Ukir", ikon: "🗡️", kategori: "seni", era: 1845, nilaiDasar: 237000, rarity: "legendaris", bobotMuncul: 7, bisaPalsu: true, rapuh: false, atributPossible: ["jenis_logam", "ukiran_dalam", "kelangkaan", "patina"] },
   ];
 
   // Status ekonomi pengunjung/pembeli (memengaruhi anggaran & gaya menawar)
@@ -253,7 +258,7 @@ window.Loak.DATA = (() => {
       pendek: "🪙 Miskin",
       warna: "#4b5563",
       bg: "#e5e7eb",
-      anggaranMaks: 40000,
+      anggaranMaks: 60000,
       faktorTawar: [0.55, 0.72],
       peluangLangsung: 0.10,
     },
@@ -264,7 +269,7 @@ window.Loak.DATA = (() => {
       pendek: "💵 Menengah",
       warna: "#1d4ed8",
       bg: "#dbeafe",
-      anggaranMaks: 115000,
+      anggaranMaks: 175000,
       faktorTawar: [0.70, 0.85],
       peluangLangsung: 0.24,
     },
@@ -275,7 +280,7 @@ window.Loak.DATA = (() => {
       pendek: "💎 Kaya",
       warna: "#92400e",
       bg: "#fde68a",
-      anggaranMaks: 400000,
+      anggaranMaks: 600000,
       faktorTawar: [0.82, 0.96],
       peluangLangsung: 0.45,
     },
@@ -380,6 +385,79 @@ window.Loak.DATA = (() => {
     { id: "malam", nama: "5. Evaluasi",   label: "EVALUASI",   targetStation: "kasir",       note: "Cicil utang, beli upgrade, lalu tidur untuk lanjut hari berikutnya." },
   ];
 
+  // Misi Harian & Mingguan
+  const MISI_HARIAN = [
+    {
+      id: "beli_pasar_subuh",
+      ikon: "🛒",
+      judul: "Beli 2 Barang di Pasar Subuh",
+      metrik: "beliPasarSubuh",
+      target: 2,
+      hadiahUang: 25000,
+      hadiahXp: 20,
+      hadiahRep: 0,
+      format: "count",
+    },
+    {
+      id: "restorasi_bengkel",
+      ikon: "🛠️",
+      judul: "Restorasi 1 Barang di Bengkel",
+      metrik: "restorasiBerhasil",
+      target: 1,
+      hadiahUang: 15000,
+      hadiahXp: 15,
+      hadiahRep: 0,
+      format: "count",
+    },
+    {
+      id: "jual_etalase",
+      ikon: "🏪",
+      judul: "Jual 2 Barang di Etalase",
+      metrik: "jualEtalase",
+      target: 2,
+      hadiahUang: 40000,
+      hadiahXp: 30,
+      hadiahRep: 0,
+      format: "count",
+    },
+  ];
+
+  const MISI_MINGGUAN = [
+    {
+      id: "omzet_mingguan",
+      ikon: "💰",
+      judul: "Kumpulkan Omzet Rp500.000",
+      metrik: "omzet",
+      target: 500000,
+      hadiahUang: 100000,
+      hadiahXp: 100,
+      hadiahRep: 0,
+      format: "rupiah",
+    },
+    {
+      id: "langka_mingguan",
+      ikon: "💎",
+      judul: "Temukan 1 Barang Langka",
+      metrik: "temukanLangka",
+      target: 1,
+      hadiahUang: 75000,
+      hadiahXp: 0,
+      hadiahRep: 1,
+      format: "count",
+    },
+    {
+      id: "jual_mingguan",
+      ikon: "📦",
+      judul: "Jual 10 Barang di Etalase",
+      metrik: "jualEtalase",
+      target: 10,
+      hadiahUang: 60000,
+      hadiahXp: 50,
+      hadiahRep: 0,
+      format: "count",
+    },
+  ];
+
   // Pemetaan gambar ilustrasi (barang lain memakai SVG unik ligne-claire di art.js)
   const ITEM_IMAGES = {
     radio_tabung: "assets/item_radio.jpg",
@@ -390,6 +468,197 @@ window.Loak.DATA = (() => {
     collector: "assets/npc_collector.jpg",
     woman: "assets/npc_woman.jpg",
   };
+
+  // --- Sistem Mata Uang Premium "Diamond" ---
+  const PAKET_DIAMOND = [
+    {
+      paketId: "pemula",
+      nama: "Paket Pemula",
+      ikon: "💎",
+      diamond: 50,
+      bonus: 0,
+      total: 50,
+      harga: 5000,
+      badge: "",
+      ket: "Cocok untuk coba-coba boost energi & refresh lapak.",
+    },
+    {
+      paketId: "laris",
+      nama: "Paling Laris",
+      ikon: "💠",
+      diamond: 150,
+      bonus: 20,
+      total: 170,
+      harga: 10000,
+      badge: "PALING LARIS",
+      ket: "Hemat & favorit juragan! Bonus +20 Diamond gratis.",
+    },
+    {
+      paketId: "juragan",
+      nama: "Juragan Antik",
+      ikon: "👑",
+      diamond: 350,
+      bonus: 50,
+      total: 400,
+      harga: 20000,
+      badge: "NILAI TERBAIK",
+      ket: "Stok melimpah untuk ekspansi cepat & berburu barang langka.",
+    },
+  ];
+
+  // Kode redeem uji coba (validasi 1x per save data via state.kodeTerpakai)
+  const KODE_REDEEM = {
+    SIDOMULYO2026: { diamond: 10, label: "Bonus Komunitas Sidomulyo 2026" },
+    AWALMAIN: { diamond: 10, label: "Hadiah Selamat Datang Pemain Baru" },
+  };
+
+  const TUKAR_DIAMOND = [
+    {
+      id: "isi_energi",
+      ikon: "⚡",
+      nama: "Isi Penuh Energi",
+      biaya: 1,
+      ket: "Energi langsung penuh kembali ke batas maksimal hari ini.",
+    },
+    {
+      id: "percepat_restorasi",
+      ikon: "🛠️",
+      nama: "Percepat Restorasi",
+      biaya: 3,
+      ket: "Selesaikan restorasi instan (kondisi 100%) pada 1 barang stok.",
+    },
+    {
+      id: "modal_cepat",
+      ikon: "💰",
+      nama: "Uang Modal Cepat",
+      biaya: 10,
+      ket: "Langsung tambah saldo kas +Rp250.000 untuk berburu & cicil utang.",
+    },
+    {
+      id: "refresh_pasar",
+      ikon: "🔄",
+      nama: "Tiket Refresh Stok Pasar Subuh",
+      biaya: 1,
+      ket: "Acak ulang seluruh daftar barang di Pasar Subuh sekarang juga (tanpa biaya energi).",
+    },
+  ];
+
+  // --- Sistem Achievement / Pencapaian (semua hadiah berupa uang tunai < Rp125.000) ---
+  const ACHIEVEMENTS = [
+    // A. Katalog Koleksi (total 62 barang)
+    {
+      id: "kol_5",
+      kategori: "koleksi",
+      ikon: "🏆",
+      nama: "Pemburu Loak Pemula",
+      ket: "Temukan 5 barang di Katalog Koleksi.",
+      metrik: "katalog",
+      target: 5,
+      hadiahUang: 10000,
+      format: "count",
+    },
+    {
+      id: "kol_15",
+      kategori: "koleksi",
+      ikon: "🧭",
+      nama: "Kolektor Sidomulyo",
+      ket: "Temukan 15 barang di Katalog Koleksi.",
+      metrik: "katalog",
+      target: 15,
+      hadiahUang: 20000,
+      format: "count",
+    },
+    {
+      id: "kol_31",
+      kategori: "koleksi",
+      ikon: "📚",
+      nama: "Setengah Jalan",
+      ket: "Temukan 31 barang (50% Katalog).",
+      metrik: "katalog",
+      target: 31,
+      hadiahUang: 45000,
+      format: "count",
+    },
+    {
+      id: "kol_62",
+      kategori: "koleksi",
+      ikon: "👑",
+      nama: "Sultannya Pasar Loak",
+      ket: "Lengkapi semua 62 barang di Katalog Koleksi.",
+      metrik: "katalog",
+      target: 62,
+      hadiahUang: 100000,
+      format: "count",
+    },
+    // B. Jualan & Restorasi
+    {
+      id: "jual_1",
+      kategori: "usaha",
+      ikon: "🧾",
+      nama: "Penglaris Pertama",
+      ket: "Berhasil menjual 1 barang.",
+      metrik: "totalTerjual",
+      target: 1,
+      hadiahUang: 5000,
+      format: "count",
+    },
+    {
+      id: "jual_20",
+      kategori: "usaha",
+      ikon: "🏪",
+      nama: "Pedagang Ulung",
+      ket: "Berhasil menjual 20 barang.",
+      metrik: "totalTerjual",
+      target: 20,
+      hadiahUang: 25000,
+      format: "count",
+    },
+    {
+      id: "restorasi_5",
+      kategori: "usaha",
+      ikon: "🧰",
+      nama: "Tangan Ajaib",
+      ket: "Berhasil merestorasi 5 barang di Bengkel.",
+      metrik: "totalRestorasi",
+      target: 5,
+      hadiahUang: 15000,
+      format: "count",
+    },
+    // C. Kekayaan & Utang
+    {
+      id: "uang_500rb",
+      kategori: "kekayaan",
+      ikon: "💰",
+      nama: "Mulai Tajir",
+      ket: "Kumpulkan uang kas mencapai Rp500.000.",
+      metrik: "uang",
+      target: 500000,
+      hadiahUang: 15000,
+      format: "rupiah",
+    },
+    {
+      id: "uang_2jt",
+      kategori: "kekayaan",
+      ikon: "💎",
+      nama: "Juragan Muda",
+      ket: "Kumpulkan uang kas mencapai Rp2.000.000.",
+      metrik: "uang",
+      target: 2000000,
+      hadiahUang: 35000,
+      format: "rupiah",
+    },
+    {
+      id: "bebas_utang",
+      kategori: "kekayaan",
+      ikon: "🎉",
+      nama: "Bebas Utang!",
+      ket: "Lunasi seluruh Utang Warisan (Rp0).",
+      metrik: "utangLunas",
+      target: 1,
+      hadiahUang: 120000,
+      format: "bool",
+    },
+  ];
 
   // Index lookup cepat
   const TEMPLATE_MAP = Object.fromEntries(TEMPLATES.map((t) => [t.id, t]));
@@ -410,6 +679,12 @@ window.Loak.DATA = (() => {
     UPGRADES,
     EVENTS,
     FASE,
+    MISI_HARIAN,
+    MISI_MINGGUAN,
+    PAKET_DIAMOND,
+    KODE_REDEEM,
+    TUKAR_DIAMOND,
+    ACHIEVEMENTS,
     ITEM_IMAGES,
     NPC_IMAGES,
   };

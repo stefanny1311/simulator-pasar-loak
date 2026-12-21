@@ -46,6 +46,9 @@ window.Loak.Engine = (() => {
       waktuMenit: C.JAM_BUKA_MENIT, // mulai 06:00 WIB (360)
       uang: C.UANG_AWAL,
       utang: C.UTANG_AWAL,
+      diamond: C.DIAMOND_AWAL ?? 10,
+      kodeTerpakai: [],
+      iklanDiamondCount: 0,
       utangLunas: false,
       sudahPopupLunas: false,
       hariTanpaCicil: 0,
@@ -74,6 +77,11 @@ window.Loak.Engine = (() => {
         tawaranPending: [], // [{ id, pembeli, slotUid, hargaTawar }]
       },
       ringkasanHari: createEmptyRingkasan(),
+      misi: createEmptyMisi(1),
+      achievements: {},
+      totalRestorasi: 0,
+      totalTerjual: 0,
+      totalCuan: 0,
       hariTanpaLangka: 0,
       dapatLangkaHariIni: false,
       statusAkhir: null, // null | "menang" | "bangkrut"
@@ -95,6 +103,395 @@ window.Loak.Engine = (() => {
       xpGain: 0,
       levelUp: 0,
       daftarTerjual: [], // [{ templateId, nama, hargaBeli, hargaJual, untung }]
+    };
+  }
+
+  // --- Misi Harian & Mingguan ---
+  function mingguKe(hari) {
+    return Math.floor((Math.max(1, Math.floor(Number(hari) || 1)) - 1) / 7) + 1;
+  }
+
+  function createEmptyMisi(hari = 1) {
+    return {
+      hari: Math.max(1, Math.floor(Number(hari) || 1)),
+      minggu: mingguKe(hari),
+      harianProgres: {
+        beliPasarSubuh: 0,
+        restorasiBerhasil: 0,
+        jualEtalase: 0,
+      },
+      harianKlaim: {},
+      mingguanProgres: {
+        omzet: 0,
+        temukanLangka: 0,
+        jualEtalase: 0,
+      },
+      mingguanKlaim: {},
+    };
+  }
+
+  function ensureMisi(state) {
+    if (!state.misi || typeof state.misi !== "object") {
+      state.misi = createEmptyMisi(state.hari);
+      return state.misi;
+    }
+    if (!state.misi.harianProgres || typeof state.misi.harianProgres !== "object") {
+      state.misi.harianProgres = { beliPasarSubuh: 0, restorasiBerhasil: 0, jualEtalase: 0 };
+    }
+    if (!state.misi.harianKlaim || typeof state.misi.harianKlaim !== "object") {
+      state.misi.harianKlaim = {};
+    }
+    if (!state.misi.mingguanProgres || typeof state.misi.mingguanProgres !== "object") {
+      state.misi.mingguanProgres = { omzet: 0, temukanLangka: 0, jualEtalase: 0 };
+    }
+    if (!state.misi.mingguanKlaim || typeof state.misi.mingguanKlaim !== "object") {
+      state.misi.mingguanKlaim = {};
+    }
+    if (typeof state.misi.minggu !== "number" || state.misi.minggu < 1) {
+      state.misi.minggu = mingguKe(state.hari);
+    }
+    if (typeof state.misi.hari !== "number" || state.misi.hari < 1) {
+      state.misi.hari = Math.max(1, state.hari || 1);
+    }
+    return state.misi;
+  }
+
+  function catatProgresMisi(state, metrik, jumlah = 1) {
+    const m = ensureMisi(state);
+    if (metrik in m.harianProgres) {
+      m.harianProgres[metrik] = (Number(m.harianProgres[metrik]) || 0) + jumlah;
+    }
+    if (metrik in m.mingguanProgres) {
+      m.mingguanProgres[metrik] = (Number(m.mingguanProgres[metrik]) || 0) + jumlah;
+    }
+  }
+
+  function getDaftarMisi(state) {
+    const m = ensureMisi(state);
+    const minggu = mingguKe(state.hari);
+    const hariResetMingguan = minggu * 7;
+
+    const mapItem = (def, progresMap, klaimMap, tipe) => {
+      const progresRaw = Math.max(0, Math.floor(Number(progresMap[def.metrik]) || 0));
+      const progres = Math.min(def.target, progresRaw);
+      const selesai = progres >= def.target;
+      const diklaim = !!klaimMap[def.id];
+      return {
+        ...def,
+        tipe,
+        progres,
+        progresRaw,
+        persen: Math.min(100, Math.round((progres / Math.max(1, def.target)) * 100)),
+        selesai,
+        diklaim,
+        bisaKlaim: selesai && !diklaim,
+      };
+    };
+
+    const harian = (D.MISI_HARIAN || []).map((d) => mapItem(d, m.harianProgres, m.harianKlaim, "harian"));
+    const mingguan = (D.MISI_MINGGUAN || []).map((d) => mapItem(d, m.mingguanProgres, m.mingguanKlaim, "mingguan"));
+    const siapKlaimHarian = harian.filter((x) => x.bisaKlaim).length;
+    const siapKlaimMingguan = mingguan.filter((x) => x.bisaKlaim).length;
+
+    return {
+      minggu,
+      hariResetMingguan,
+      jamResetHarian: formatJam(C.JAM_BUKA_MENIT),
+      harian,
+      mingguan,
+      siapKlaimHarian,
+      siapKlaimMingguan,
+      totalSiapKlaim: siapKlaimHarian + siapKlaimMingguan,
+    };
+  }
+
+  function klaimMisi(state, tipe, misiId) {
+    const m = ensureMisi(state);
+    const isMingguan = tipe === "mingguan";
+    const list = isMingguan ? (D.MISI_MINGGUAN || []) : (D.MISI_HARIAN || []);
+    const progresMap = isMingguan ? m.mingguanProgres : m.harianProgres;
+    const klaimMap = isMingguan ? m.mingguanKlaim : m.harianKlaim;
+    const def = list.find((x) => x.id === misiId);
+    if (!def) return { ok: false, pesan: "Misi tidak ditemukan." };
+    if (klaimMap[misiId]) return { ok: false, pesan: "Hadiah misi ini sudah diklaim." };
+    const progres = Math.max(0, Math.floor(Number(progresMap[def.metrik]) || 0));
+    if (progres < def.target) return { ok: false, pesan: "Misi belum selesai." };
+
+    klaimMap[misiId] = true;
+    const parts = [];
+    if (def.hadiahUang > 0) {
+      state.uang += def.hadiahUang;
+      state.ringkasanHari.pemasukan = (state.ringkasanHari.pemasukan || 0) + def.hadiahUang;
+      parts.push(`+${formatRp(def.hadiahUang)}`);
+    }
+    let naikLevelCount = 0;
+    if (def.hadiahXp > 0) {
+      state.level = Math.max(1, Math.floor(Number(state.level) || 1));
+      state.xp = Math.max(0, Math.floor(Number(state.xp) || 0)) + def.hadiahXp;
+      state.ringkasanHari.xpGain = (state.ringkasanHari.xpGain || 0) + def.hadiahXp;
+      while (state.xp >= xpUntukLevel(state.level)) {
+        state.xp -= xpUntukLevel(state.level);
+        state.level += 1;
+        naikLevelCount += 1;
+      }
+      if (naikLevelCount > 0) {
+        state.ringkasanHari.levelUp = (state.ringkasanHari.levelUp || 0) + naikLevelCount;
+        tambahLog(state, `🎉 NAIK LEVEL! Kamu sekarang mencapai Level ${state.level}!`);
+      }
+      parts.push(`+${def.hadiahXp} XP`);
+    }
+    if (def.hadiahRep > 0) {
+      state.reputasi += def.hadiahRep;
+      state.ringkasanHari.repGain = (state.ringkasanHari.repGain || 0) + def.hadiahRep;
+      parts.push(`+${def.hadiahRep} Reputasi`);
+    }
+
+    const label = parts.join(" • ");
+    tambahLog(state, `Misi selesai: ${def.judul} (${label}).`);
+    saveGame(state, activeSlot, { immediate: true });
+    return {
+      ok: true,
+      pesan: `🎁 Hadiah misi diklaim! ${label}${naikLevelCount > 0 ? ` — Naik ke Level ${state.level}!` : ""}`,
+      naikLevel: naikLevelCount > 0,
+      levelBaru: state.level,
+    };
+  }
+
+  // --- Sistem Mata Uang Premium "Diamond" ---
+  function ensureDiamond(state) {
+    if (typeof state.diamond !== "number" || !Number.isFinite(state.diamond) || state.diamond < 0) {
+      state.diamond = C.DIAMOND_AWAL ?? 10;
+    } else {
+      state.diamond = Math.floor(state.diamond);
+    }
+    if (!Array.isArray(state.kodeTerpakai)) state.kodeTerpakai = [];
+    if (typeof state.iklanDiamondCount !== "number" || !Number.isFinite(state.iklanDiamondCount) || state.iklanDiamondCount < 0) {
+      state.iklanDiamondCount = 0;
+    } else {
+      state.iklanDiamondCount = Math.floor(state.iklanDiamondCount);
+    }
+    return state;
+  }
+
+  function tambahDiamond(state, jumlah, keterangan = "") {
+    ensureDiamond(state);
+    const n = Math.max(0, Math.floor(Number(jumlah) || 0));
+    if (n <= 0) return { ok: false, pesan: "Jumlah Diamond tidak valid." };
+    state.diamond += n;
+    if (keterangan) tambahLog(state, `💎 +${n} Diamond (${keterangan}).`);
+    saveGame(state, activeSlot, { immediate: true });
+    return { ok: true, diamond: state.diamond, pesan: `💎 +${n} Diamond ditambahkan! Saldo sekarang: ${state.diamond} Diamond.` };
+  }
+
+  function redeemKode(state, rawKode) {
+    ensureDiamond(state);
+    const kode = String(rawKode || "").trim().toUpperCase();
+    if (!kode) return { ok: false, pesan: "Masukkan kode redeem terlebih dahulu." };
+
+    const info = (D.KODE_REDEEM || {})[kode];
+    if (!info) return { ok: false, pesan: `Kode "${kode}" tidak valid atau sudah kedaluwarsa.` };
+    if (state.kodeTerpakai.includes(kode)) {
+      return { ok: false, pesan: `Kode "${kode}" sudah pernah digunakan pada save ini.` };
+    }
+
+    state.kodeTerpakai.push(kode);
+    state.diamond += info.diamond;
+    tambahLog(state, `🎁 Redeem kode ${kode}: +${info.diamond} Diamond.`);
+    saveGame(state, activeSlot, { immediate: true });
+    return {
+      ok: true,
+      kode,
+      diamondGain: info.diamond,
+      pesan: `✅ Berhasil! Kode ${kode} ditukar dengan +${info.diamond} Diamond (${info.label}).`,
+    };
+  }
+
+  function tontonIklanDiamond(state) {
+    ensureDiamond(state);
+    const target = Math.max(1, Number(C.IKLAN_PER_DIAMOND) || 5);
+    state.iklanDiamondCount += 1;
+    let dapatDiamond = false;
+    if (state.iklanDiamondCount >= target) {
+      state.iklanDiamondCount -= target;
+      state.diamond += 1;
+      dapatDiamond = true;
+      tambahLog(state, `📺 Bonus menonton ${target} iklan: +1 Diamond.`);
+    }
+    saveGame(state, activeSlot, { immediate: true });
+    return {
+      ok: true,
+      dapatDiamond,
+      count: state.iklanDiamondCount,
+      target,
+      diamond: state.diamond,
+      pesan: dapatDiamond
+        ? `🎉 Selamat! ${target}/${target} iklan selesai — kamu mendapat +1 Diamond! (Saldo: ${state.diamond})`
+        : `📺 Iklan tercatat (${state.iklanDiamondCount}/${target}). Tonton ${target - state.iklanDiamondCount} iklan lagi untuk +1 Diamond!`,
+    };
+  }
+
+  function tukarDiamond(state, itemId, targetItemUid = null) {
+    ensureDiamond(state);
+    const item = (D.TUKAR_DIAMOND || []).find((x) => x.id === itemId);
+    if (!item) return { ok: false, pesan: "Item penukaran tidak ditemukan." };
+    if (state.diamond < item.biaya) {
+      return { ok: false, pesan: `Diamond tidak cukup! Butuh ${item.biaya} Diamond (saldo kamu: ${state.diamond}).` };
+    }
+
+    if (itemId === "isi_energi") {
+      const maks = energiMaks(state);
+      if (state.energi >= maks) {
+        return { ok: false, pesan: `Energi kamu sudah penuh (${state.energi}/${maks})!` };
+      }
+      state.diamond -= item.biaya;
+      state.energi = maks;
+      tambahLog(state, `💎 Menukar ${item.biaya} Diamond: Energi penuh (${maks}/${maks}).`);
+      saveGame(state, activeSlot, { immediate: true });
+      return { ok: true, pesan: `⚡ Energi langsung terisi penuh (${maks}/${maks})! (-${item.biaya} Diamond)` };
+    }
+
+    if (itemId === "percepat_restorasi") {
+      let target = targetItemUid ? state.stok.find((i) => i.uid === targetItemUid) : null;
+      if (!target || target.kondisi >= 100) {
+        target = state.stok.find((i) => i.kondisi < 100);
+      }
+      if (!target) {
+        return { ok: false, pesan: "Tidak ada barang di stok gudang yang perlu direstorasi (kondisi < 100%)." };
+      }
+      const nama = D.TEMPLATE_MAP[target.templateId]?.nama || "Barang";
+      state.diamond -= item.biaya;
+      if (typeof target.kondisiAwal !== "number") target.kondisiAwal = target.kondisi;
+      target.kondisi = 100;
+      state.skill.restorasi = Math.min(100, +(state.skill.restorasi + 0.5).toFixed(1));
+      state.totalRestorasi = (Number(state.totalRestorasi) || 0) + 1;
+      catatProgresMisi(state, "restorasiBerhasil", 1);
+      tambahLog(state, `💎 Menukar ${item.biaya} Diamond: Restorasi instan ${nama} ke 100%.`);
+      saveGame(state, activeSlot, { immediate: true });
+      return {
+        ok: true,
+        itemUid: target.uid,
+        pesan: `🛠️ Restorasi instan selesai! ${nama} kini 100% sempurna. (-${item.biaya} Diamond)`,
+      };
+    }
+
+    if (itemId === "modal_cepat") {
+      const bonus = 250000;
+      state.diamond -= item.biaya;
+      state.uang += bonus;
+      state.ringkasanHari.pemasukan = (state.ringkasanHari.pemasukan || 0) + bonus;
+      tambahLog(state, `💎 Menukar ${item.biaya} Diamond: Uang Modal Cepat +${formatRp(bonus)}.`);
+      saveGame(state, activeSlot, { immediate: true });
+      return { ok: true, pesan: `💰 Uang Modal Cepat masuk +${formatRp(bonus)}! (-${item.biaya} Diamond)` };
+    }
+
+    if (itemId === "refresh_pasar") {
+      const sumber = D.SUMBER.pasar_subuh;
+      if (!sumber) return { ok: false, pesan: "Data Pasar Subuh tidak ditemukan." };
+      state.diamond -= item.biaya;
+      const sudahDipilih = new Set();
+      state.pasar.sumberAktif = "pasar_subuh";
+      state.pasar.daftarTemuan = Array.from({ length: sumber.jumlahBarang }, () => generateItem(state, sumber, sudahDipilih));
+      tambahLog(state, `💎 Menukar ${item.biaya} Diamond: Stok Pasar Subuh di-refresh!`);
+      saveGame(state, activeSlot, { immediate: true });
+      return {
+        ok: true,
+        bukaPasar: true,
+        pesan: `🔄 Stok Pasar Subuh berhasil di-refresh! (${sumber.jumlahBarang} barang baru tersedia, -${item.biaya} Diamond)`,
+      };
+    }
+
+    return { ok: false, pesan: "Aksi penukaran tidak didukung." };
+  }
+
+  // --- Sistem Achievement / Pencapaian ---
+  function ensureAchievements(state) {
+    if (!state.achievements || typeof state.achievements !== "object" || Array.isArray(state.achievements)) {
+      state.achievements = {};
+    }
+    if (typeof state.totalRestorasi !== "number" || !Number.isFinite(state.totalRestorasi) || state.totalRestorasi < 0) {
+      state.totalRestorasi = 0;
+    }
+    if (typeof state.totalTerjual !== "number" || !Number.isFinite(state.totalTerjual) || state.totalTerjual < 0) {
+      state.totalTerjual = 0;
+    }
+    if (typeof state.totalCuan !== "number" || !Number.isFinite(state.totalCuan) || state.totalCuan < 0) {
+      state.totalCuan = 0;
+    }
+    return state.achievements;
+  }
+
+  function getAchievementProgressValue(state, metrik) {
+    ensureAchievements(state);
+    if (metrik === "katalog") return Object.keys(state.katalog || {}).length;
+    if (metrik === "totalTerjual") return Math.floor(Number(state.totalTerjual) || 0);
+    if (metrik === "totalRestorasi") return Math.floor(Number(state.totalRestorasi) || 0);
+    if (metrik === "uang") return Math.max(0, Math.floor(Number(state.uang) || 0));
+    if (metrik === "utangLunas") return (state.utangLunas || (state.utang ?? 1) <= 0) ? 1 : 0;
+    return 0;
+  }
+
+  function cekAchievements(state) {
+    const achMap = ensureAchievements(state);
+    const newlyUnlocked = [];
+    for (const def of (D.ACHIEVEMENTS || [])) {
+      const entry = achMap[def.id];
+      if (entry && entry.unlocked) continue;
+      const val = getAchievementProgressValue(state, def.metrik);
+      if (val >= def.target) {
+        achMap[def.id] = { unlocked: true, claimed: !!(entry && entry.claimed) };
+        newlyUnlocked.push(def);
+      }
+    }
+    if (newlyUnlocked.length > 0) {
+      saveGame(state, activeSlot, { immediate: true });
+    }
+    return { newlyUnlocked };
+  }
+
+  function getDaftarAchievements(state) {
+    const achMap = ensureAchievements(state);
+    const list = (D.ACHIEVEMENTS || []).map((def) => {
+      const valRaw = getAchievementProgressValue(state, def.metrik);
+      const progres = Math.min(def.target, Math.max(0, valRaw));
+      const entry = achMap[def.id] || { unlocked: false, claimed: false };
+      const unlocked = !!(entry.unlocked || valRaw >= def.target);
+      const claimed = !!entry.claimed;
+      const bisaKlaim = unlocked && !claimed;
+      return {
+        ...def,
+        progres,
+        progresRaw: valRaw,
+        persen: Math.min(100, Math.round((progres / Math.max(1, def.target)) * 100)),
+        unlocked,
+        claimed,
+        bisaKlaim,
+      };
+    });
+    const unlockedCount = list.filter((a) => a.unlocked).length;
+    const readyCount = list.filter((a) => a.bisaKlaim).length;
+    const claimedCount = list.filter((a) => a.claimed).length;
+    return { list, total: list.length, unlockedCount, readyCount, claimedCount };
+  }
+
+  function klaimAchievement(state, achId) {
+    const achMap = ensureAchievements(state);
+    const def = (D.ACHIEVEMENTS || []).find((a) => a.id === achId);
+    if (!def) return { ok: false, pesan: "Pencapaian tidak ditemukan." };
+    const val = getAchievementProgressValue(state, def.metrik);
+    const entry = achMap[achId];
+    const unlocked = !!(entry?.unlocked || val >= def.target);
+    if (!unlocked) return { ok: false, pesan: "Syarat pencapaian belum terpenuhi." };
+    if (entry?.claimed) return { ok: false, pesan: "Hadiah pencapaian ini sudah diklaim." };
+
+    achMap[achId] = { unlocked: true, claimed: true };
+    state.uang += def.hadiahUang;
+    state.ringkasanHari.pemasukan = (state.ringkasanHari.pemasukan || 0) + def.hadiahUang;
+    tambahLog(state, `🏆 Klaim pencapaian "${def.nama}" (+${formatRp(def.hadiahUang)}).`);
+    saveGame(state, activeSlot, { immediate: true });
+    return {
+      ok: true,
+      hadiahUang: def.hadiahUang,
+      pesan: `🏆 Hadiah "${def.nama}" diklaim! +${formatRp(def.hadiahUang)}`,
     };
   }
 
@@ -199,8 +596,8 @@ window.Loak.Engine = (() => {
   }
 
   // --- 2. Generate Barang & Sistem Pity Berdasarkan Level ---
-  // Level 1–15 : mengeluarkan barang Umum – Langka (Rp1.000 – Rp70.000)
-  // Level 16–25+ : mengeluarkan barang Epik – Legendaris (Rp71.000 – Rp160.000)
+  // Level 1–15 : mengeluarkan barang Umum – Langka (Rp1.500 – Rp105.000)
+  // Level 16–25+ : mengeluarkan barang Epik – Legendaris (Rp106.500 – Rp240.000)
   function rollRarity(state, sumber) {
     const lv = Math.max(1, Math.floor(Number(state?.level) || 1));
     const pity = 1 + Math.min(0.8, (state?.hariTanpaLangka || 0) * C.PITY_PER_HARI);
@@ -342,7 +739,11 @@ window.Loak.Engine = (() => {
       item.biayaRestorasiTotal = 0;
       state.stok.push(item);
       state.katalog[item.templateId] = true;
-      isi.push(D.TEMPLATE_MAP[item.templateId].nama);
+      const tpl = D.TEMPLATE_MAP[item.templateId];
+      if (tpl && ["langka", "epik", "legendaris"].includes(tpl.rarity)) {
+        catatProgresMisi(state, "temukanLangka", 1);
+      }
+      isi.push(tpl.nama);
     }
 
     tambahLog(state, `Membuka Kotak Misteri (${formatRp(sumber.hargaKotak)}): dapat ${isi.join(", ")}!`);
@@ -497,7 +898,7 @@ window.Loak.Engine = (() => {
     return { ok: true, status: "balas", pesan: "Penjual mengangguk, harganya memang sudah wajar. (+1 Reputasi)" };
   }
 
-  function selesaikanBeli(state, item, hargaBayar) {
+  function selesaikanBeli(state, item, hargaBayar, sumberId = null) {
     if (state.uang < hargaBayar) return { ok: false, pesan: "Uang tidak cukup." };
     if (totalBarangDimiliki(state) >= kapStok(state)) return { ok: false, pesan: "Stok gudang penuh! Jual dulu atau upgrade gudang." };
 
@@ -512,7 +913,14 @@ window.Loak.Engine = (() => {
     state.stok.push(salinan);
     state.katalog[item.templateId] = true;
 
-    const nama = D.TEMPLATE_MAP[item.templateId].nama;
+    const tpl = D.TEMPLATE_MAP[item.templateId];
+    const src = sumberId || state.pasar?.sumberAktif;
+    if (src === "pasar_subuh") catatProgresMisi(state, "beliPasarSubuh", 1);
+    if (tpl && ["langka", "epik", "legendaris"].includes(tpl.rarity)) {
+      catatProgresMisi(state, "temukanLangka", 1);
+    }
+
+    const nama = tpl.nama;
     tambahLog(state, `Membeli ${nama} seharga ${formatRp(hargaBayar)}.`);
     const lore = cekLore(state, salinan);
     return { ok: true, pesan: `${nama} masuk ke stok!`, item: salinan, lore };
@@ -616,6 +1024,8 @@ window.Loak.Engine = (() => {
 
       const labelKualitas = hasilMinigame === "sempurna" ? "Sempurna!" : "Cukup Baik";
       const kilau = hasilMinigame === "sempurna" ? " ✨" : "";
+      state.totalRestorasi = (Number(state.totalRestorasi) || 0) + 1;
+      catatProgresMisi(state, "restorasiBerhasil", 1);
       return {
         ok: true,
         berhasil: true,
@@ -639,11 +1049,13 @@ window.Loak.Engine = (() => {
 
     item.kondisi = Math.min(100, item.kondisi + aksi.naik);
     state.skill.restorasi = Math.min(100, +(state.skill.restorasi + 0.5).toFixed(1));
+    state.totalRestorasi = (Number(state.totalRestorasi) || 0) + 1;
+    catatProgresMisi(state, "restorasiBerhasil", 1);
     return { ok: true, berhasil: true, pesan: `${aksi.nama} berhasil! Kondisi kini ${item.kondisi}%.${catatanPatina}` };
   }
 
   // Batas harga wajar penjualan ke pembeli sesuai kelas rarity barang:
-  // Umum: ~1rb–12rb | Tidak Umum: ~13rb–44rb | Langka: ~45rb–70rb | Epik: ~71rb–100rb | Legendaris: ~101rb–160rb
+  // Umum: ~1,5rb–18rb | Tidak Umum: ~19,5rb–66rb | Langka: ~67,5rb–105rb | Epik: ~106,5rb–150rb | Legendaris: ~151,5rb–240rb
   function batasHargaJualMaks(item) {
     const t = D.TEMPLATE_MAP[item?.templateId];
     const rentang = rentangHargaRarity(t?.rarity);
@@ -1035,6 +1447,10 @@ window.Loak.Engine = (() => {
       tambahLog(state, `🎉 NAIK LEVEL! Kamu sekarang mencapai Level ${state.level}!`);
     }
 
+    catatProgresMisi(state, "jualEtalase", 1);
+    catatProgresMisi(state, "omzet", harga);
+    state.totalTerjual = (Number(state.totalTerjual) || 0) + 1;
+    state.totalCuan = (Number(state.totalCuan) || 0) + Math.max(0, harga - modal);
     tambahLog(state, `Menjual ${t.nama} seharga ${formatRp(harga)} (+${xpDidapat} XP).`);
     return {
       ok: true,
@@ -1493,6 +1909,19 @@ window.Loak.Engine = (() => {
     state.sore = { sudahBuka: false, log: [], tawaranPending: [] };
     state.ringkasanHari = createEmptyRingkasan();
 
+    // Reset Misi Harian tiap hari baru, dan Misi Mingguan tiap masuk minggu baru (Hari 8, 15, dst.)
+    const misi = ensureMisi(state);
+    misi.hari = state.hari;
+    misi.harianProgres = { beliPasarSubuh: 0, restorasiBerhasil: 0, jualEtalase: 0 };
+    misi.harianKlaim = {};
+    const mingguBaru = mingguKe(state.hari);
+    if (mingguBaru !== misi.minggu) {
+      misi.minggu = mingguBaru;
+      misi.mingguanProgres = { omzet: 0, temukanLangka: 0, jualEtalase: 0 };
+      misi.mingguanKlaim = {};
+      catatan.push(`📋 Misi Mingguan direset (Minggu ${mingguBaru})!`);
+    }
+
     updateTren(state.pasar);
     catatan.push(`Hari ${state.hari} dimulai — ${state.pasar.event.ikon} ${state.pasar.event.nama}.`);
     tambahLog(state, catatan.join(" "));
@@ -1525,6 +1954,9 @@ window.Loak.Engine = (() => {
     parsed.upgrades = { energi: 0, etalase: 0, stok: 0, inspeksi: 0, bengkel: 0, lampu_tenda: 0, lidah_emas: 0, ...(parsed.upgrades || {}) };
     parsed.ringkasanHari = { ...createEmptyRingkasan(), ...(parsed.ringkasanHari || {}) };
     if (!Array.isArray(parsed.ringkasanHari.daftarTerjual)) parsed.ringkasanHari.daftarTerjual = [];
+    ensureMisi(parsed);
+    ensureDiamond(parsed);
+    ensureAchievements(parsed);
     return parsed;
   }
 
@@ -1732,6 +2164,9 @@ window.Loak.Engine = (() => {
     terimaTawaranPembeli, tolakTawaranPembeli, tawarBalikPembeli, ceritakanBarang, tahanHarga, beriBonusKecil,
     cekLore, pilihLore,
     sisaHariJatuhTempo, bayarUtang, pinjamDarurat, hargaUpgrade, beliUpgrade, updateTren, lanjutHari,
+    mingguKe, getDaftarMisi, klaimMisi,
+    ensureDiamond, tambahDiamond, redeemKode, tontonIklanDiamond, tukarDiamond,
+    ensureAchievements, cekAchievements, getDaftarAchievements, klaimAchievement,
     MAX_SLOTS, normalizeState, getActiveSlot, setActiveSlot,
     getSlotList, getLocalSlotList, readLocalSlot: readSlotRaw, getLastSlot,
     saveGame, loadSlot, startNewInSlot, deleteSlot, exportSlotJson, importSlotJson, encodeSaveCode, decodeSaveCode, loadGame, resetGame,

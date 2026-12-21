@@ -329,6 +329,15 @@
           </div>
         </button>`;
 
+    const curDiamond = E.ensureDiamond ? (E.ensureDiamond(state), state.diamond) : (state.diamond ?? 10);
+    const diamondSvg = `<svg class="hud-diamond-svg" viewBox="0 0 24 24" aria-hidden="true">
+      <polygon points="12,21 2,9 6,4 18,4 22,9" fill="#38bdf8" stroke="#0c4a6e" stroke-width="1.8" stroke-linejoin="round"/>
+      <polygon points="12,21 7,9 17,9" fill="#0ea5e9"/>
+      <polygon points="6,4 12,4 7,9 2,9" fill="#bae6fd"/>
+      <polygon points="12,4 18,4 22,9 17,9" fill="#7dd3fc"/>
+      <polygon points="12,4 7,9 17,9" fill="#e0f2fe"/>
+    </svg>`;
+
     $("topRight").innerHTML = `
       <div class="hud-card hud-money">
         <span class="hud-card-ico">💰</span>
@@ -336,6 +345,11 @@
           <span class="hud-card-lbl">Uang:</span>
           <b class="hud-card-val">${E.formatRp(state.uang)}</b>
         </div>
+      </div>
+      <div class="hud-card hud-diamond" title="Saldo Diamond premium — klik + untuk buka Toko Diamond">
+        ${diamondSvg}
+        <b class="hud-card-val diamond-val">${curDiamond.toLocaleString("id-ID")}</b>
+        <button type="button" class="hud-diamond-plus" id="btnOpenDiamond" aria-label="Buka Toko Diamond" title="Buka Toko Diamond">+</button>
       </div>
       ${debtCardHtml}
       <div class="hud-card hud-energy">
@@ -353,8 +367,32 @@
         </div>
       </div>
     `;
+    const diamondBtn = $("btnOpenDiamond");
+    if (diamondBtn) diamondBtn.onclick = () => openDiamondOverlay("topup");
     const debtBtn = $("btnHudDebt");
     if (debtBtn) debtBtn.onclick = openDebtInfoOverlay;
+
+    const misiBadge = $("misiBadge");
+    if (misiBadge && E.getDaftarMisi) {
+      const mInfo = E.getDaftarMisi(state);
+      if (mInfo.totalSiapKlaim > 0) {
+        misiBadge.textContent = mInfo.totalSiapKlaim;
+        misiBadge.classList.remove("hidden");
+      } else {
+        misiBadge.classList.add("hidden");
+      }
+    }
+
+    const katalogBadge = $("katalogBadge");
+    if (katalogBadge && E.getDaftarAchievements) {
+      const aInfo = E.getDaftarAchievements(state);
+      if (aInfo.readyCount > 0) {
+        katalogBadge.textContent = aInfo.readyCount;
+        katalogBadge.classList.remove("hidden");
+      } else {
+        katalogBadge.classList.add("hidden");
+      }
+    }
   }
 
   function openDebtInfoOverlay() {
@@ -492,7 +530,40 @@
     });
   }
 
+  let achUnlockGuard = true; // Jangan bunyikan toast sebelum game masuk slot
+
+  function showAchToast(ach) {
+    const host = $("achToastHost");
+    if (!host || !ach) return;
+    const card = document.createElement("div");
+    card.className = "ach-toast";
+    card.innerHTML = `
+      <span class="ach-toast-ico">🏆</span>
+      <div class="ach-toast-txt">
+        <div class="ach-toast-lbl">Achievement Terbuka:</div>
+        <div class="ach-toast-name">${esc(ach.nama)}!</div>
+      </div>
+    `;
+    host.appendChild(card);
+    requestAnimationFrame(() => card.classList.add("show"));
+    setTimeout(() => {
+      card.classList.remove("show");
+      setTimeout(() => card.remove(), 260);
+    }, 3000);
+  }
+
+  function cekAchievements({ silent = false } = {}) {
+    if (!E.cekAchievements) return [];
+    const { newlyUnlocked } = E.cekAchievements(state);
+    if (newlyUnlocked.length > 0 && !silent && !achUnlockGuard) {
+      newlyUnlocked.forEach((a) => showAchToast(a));
+    }
+    return newlyUnlocked;
+  }
+  window.cekAchievements = cekAchievements;
+
   function render() {
+    cekAchievements();
     renderTopBar();
     renderPhaseDock();
     renderQuestBanner();
@@ -1181,7 +1252,7 @@
     if ($("btnKirimCustom")) $("btnKirimCustom").onclick = () => kirimTawar($("inputTawar").value);
     if ($("btnBeliPas")) {
       $("btnBeliPas").onclick = () => {
-        const res = E.selesaikanBeli(state, item, sesi.hargaSekarang);
+        const res = E.selesaikanBeli(state, item, sesi.hargaSekarang, sumberId);
         showToast(res.pesan);
         E.saveGame(state);
         render();
@@ -2233,29 +2304,118 @@
     $("btnCloseOverlay").onclick = closeOverlay;
   }
 
-  function openKatalogOverlay() {
-    const items = D.TEMPLATES.map((t) => {
-      const found = !!state.katalog[t.id];
-      const r = D.RARITY[t.rarity] || D.RARITY.umum;
-      return `<div class="katalog-item ${found ? "" : "locked"}">
-        <div style="height:54px;display:flex;align-items:center;justify-content:center">${
-          found ? Art.itemTransparentSvg(t, "bench-item-svg") : `<span style="font-size:1.5rem">${t.ikon}</span>`
-        }</div>
-        <div style="font-weight:800;font-size:0.82rem;margin-top:2px">${found ? esc(t.nama) : "???"}</div>
-        <div class="muted" style="font-size:0.74rem;color:${found ? r.warna : "inherit"};font-weight:${found ? "700" : "500"}">${
-          found ? `${esc(r.nama)} (${t.era})` : `Belum ditemukan • ${esc(r.nama)}`
-        }</div>
-      </div>`;
-    }).join("");
+  // --- Katalog Koleksi & Tab Pencapaian (Achievement) ---
+  let activeKatalogTab = "katalog";
+
+  function formatAchProgress(a) {
+    if (a.format === "rupiah") return `${E.formatRp(a.progres)} / ${E.formatRp(a.target)}`;
+    return `${a.progres}/${a.target}`;
+  }
+
+  function openKatalogOverlay(tab = activeKatalogTab) {
+    activeKatalogTab = tab === "pencapaian" ? "pencapaian" : "katalog";
+    cekAchievements();
+    const isAch = activeKatalogTab === "pencapaian";
+    const foundCount = Object.keys(state.katalog || {}).length;
+    const totalTpl = D.TEMPLATES.length;
+    const achData = E.getDaftarAchievements(state);
+
+    let bodyHtml = "";
+    if (!isAch) {
+      const items = D.TEMPLATES.map((t) => {
+        const found = !!state.katalog[t.id];
+        const r = D.RARITY[t.rarity] || D.RARITY.umum;
+        return `<div class="katalog-item ${found ? "" : "locked"}">
+          <div style="height:54px;display:flex;align-items:center;justify-content:center">${
+            found ? Art.itemTransparentSvg(t, "bench-item-svg") : `<span style="font-size:1.5rem">${t.ikon}</span>`
+          }</div>
+          <div style="font-weight:800;font-size:0.82rem;margin-top:2px">${found ? esc(t.nama) : "???"}</div>
+          <div class="muted" style="font-size:0.74rem;color:${found ? r.warna : "inherit"};font-weight:${found ? "700" : "500"}">${
+            found ? `${esc(r.nama)} (${t.era})` : `Belum ditemukan • ${esc(r.nama)}`
+          }</div>
+        </div>`;
+      }).join("");
+      bodyHtml = `<div class="grid-3">${items}</div>`;
+    } else {
+      const sections = [
+        { key: "koleksi", judul: "📚 Katalog Koleksi (62 Barang)" },
+        { key: "usaha", judul: "🏪 Jualan & Restorasi" },
+        { key: "kekayaan", judul: "💰 Kekayaan & Utang" },
+      ];
+      bodyHtml = sections.map((sec) => {
+        const rows = achData.list.filter((a) => a.kategori === sec.key);
+        if (!rows.length) return "";
+        const cards = rows.map((a) => {
+          const barCls = a.unlocked ? "is-done" : a.progres > 0 ? "is-prog" : "";
+          const stateCls = a.claimed ? "is-claimed" : a.bisaKlaim ? "is-ready" : "";
+          let rightHtml = "";
+          if (a.bisaKlaim) {
+            rightHtml = `<button type="button" class="ach-btn-claim" data-ach-id="${esc(a.id)}">Klaim Hadiah</button>`;
+          } else if (a.claimed) {
+            rightHtml = `<span class="ach-pill-done">✓ Selesai</span>`;
+          } else if (a.format === "bool") {
+            rightHtml = `<span class="ach-pill-lock">🔒 Terkunci</span>`;
+          } else if (a.progres > 0 && a.format === "count") {
+            rightHtml = `<span class="ach-pill-prog">${a.progres}/${a.target}</span>`;
+          } else {
+            rightHtml = `<span class="ach-pill-lock">Belum Tercapai</span>`;
+          }
+          const icoDisp = (!a.unlocked && a.format === "bool") ? "🔒" : a.ikon;
+          return `
+            <div class="ach-card ${stateCls}">
+              <div class="ach-ico-box">${icoDisp}</div>
+              <div class="ach-info">
+                <div class="ach-name">${esc(a.nama)}</div>
+                <div class="ach-desc">${esc(a.ket)}</div>
+              </div>
+              <div class="ach-prog-col">
+                <div class="ach-prog-txt">${formatAchProgress(a)}</div>
+                <div class="ach-bar-track"><div class="ach-bar-fill ${barCls}" style="width:${a.persen}%"></div></div>
+              </div>
+              <div class="ach-reward-pill">💰 +${E.formatRp(a.hadiahUang)}</div>
+              <div class="ach-act">${rightHtml}</div>
+            </div>`;
+        }).join("");
+        return `
+          <div class="ach-sec">
+            <div class="ach-sec-title">${sec.judul}</div>
+            <div class="ach-list">${cards}</div>
+          </div>`;
+      }).join("");
+    }
+
     showOverlay(`
-      <div class="comic-card card-wide">
-        <div class="comic-head">
-          <h3>📚 Katalog Koleksi (${Object.keys(state.katalog).length}/${D.TEMPLATES.length})</h3>
-          <button class="btn-sm" id="btnCloseOverlay">Tutup</button>
+      <div class="comic-card ach-modal">
+        <div class="ach-head">
+          <div class="ach-head-left">
+            <span class="ach-head-ico">${isAch ? "🏆" : "📚"}</span>
+            <h2 class="ach-title">${isAch ? `Pencapaian (${achData.unlockedCount}/${achData.total})` : `Katalog Koleksi (${foundCount}/${totalTpl})`}</h2>
+            ${achData.readyCount > 0 ? `<span class="ach-head-dot" title="${achData.readyCount} hadiah siap diklaim"></span>` : ""}
+          </div>
+          <button type="button" class="misi-close-btn" id="btnCloseOverlay">✕ Tutup</button>
         </div>
-        <div class="comic-body" style="max-height:74vh;overflow-y:auto"><div class="grid-3">${items}</div></div>
-      </div>`);
+        <div class="ach-tabs-bar">
+          <button type="button" class="ach-tab ${!isAch ? "active" : ""}" id="tabKatKoleksi">
+            📖 Katalog Koleksi (${foundCount}/${totalTpl})
+          </button>
+          <button type="button" class="ach-tab ${isAch ? "active" : ""}" id="tabKatPencapaian">
+            🏆 Pencapaian${achData.readyCount > 0 ? `<span class="ach-tab-badge">${achData.readyCount}</span>` : ""}
+          </button>
+        </div>
+        <div class="ach-body">${bodyHtml}</div>
+      </div>`, "katalog");
+
     $("btnCloseOverlay").onclick = closeOverlay;
+    $("tabKatKoleksi").onclick = () => openKatalogOverlay("katalog");
+    $("tabKatPencapaian").onclick = () => openKatalogOverlay("pencapaian");
+    $("overlay").querySelectorAll("[data-ach-id]").forEach((btn) => {
+      btn.onclick = () => {
+        const res = E.klaimAchievement(state, btn.dataset.achId);
+        showToast(res.pesan);
+        render();
+        openKatalogOverlay("pencapaian");
+      };
+    });
   }
 
   function openEndingOverlay() {
@@ -2295,6 +2455,7 @@
     state = newState;
     lastShownMinute = -1;
     questDismissed = false;
+    achUnlockGuard = false;
     world.resetPosition();
     world.spawnAmbientWalkers();
     closeOverlay();
@@ -2649,6 +2810,611 @@
     };
   }
 
+  // --- Menu Misi Harian & Mingguan ---
+  let activeMisiTab = "harian";
+
+  function formatMisiReward(def) {
+    const parts = [];
+    if (def.hadiahUang > 0) parts.push(`+${E.formatRp(def.hadiahUang)}`);
+    if (def.hadiahXp > 0) parts.push(`+${def.hadiahXp} XP`);
+    if (def.hadiahRep > 0) parts.push(`+${def.hadiahRep} Reputasi`);
+    return parts.join(" • ");
+  }
+
+  function formatMisiProgress(m, compact = false) {
+    if (m.format === "rupiah") {
+      if (compact) return `${E.formatRp(m.progres)} / ${E.formatRp(m.target)}`;
+      return `${E.formatRp(m.progres)} / ${E.formatRp(m.target)}${m.selesai ? (m.diklaim ? " (Diklaim)" : " (Selesai)") : ""}`;
+    }
+    if (compact) return `${m.progres}/${m.target}${m.selesai ? (m.diklaim ? " ✓" : " (Selesai)") : ""}`;
+    return `${m.progres}/${m.target}${m.selesai ? (m.diklaim ? " (Diklaim)" : " (Selesai)") : ""}`;
+  }
+
+  function renderMisiCard(m, tipe) {
+    const barCls = m.selesai ? "is-done" : m.progres > 0 ? "is-prog" : "";
+    let btnHtml = `<button type="button" class="misi-btn running" disabled>Berjalan</button>`;
+    if (m.bisaKlaim) {
+      btnHtml = `<button type="button" class="misi-btn claim" data-misi-tipe="${tipe}" data-misi-id="${esc(m.id)}">Klaim</button>`;
+    } else if (m.diklaim) {
+      btnHtml = `<button type="button" class="misi-btn claimed" disabled>Diklaim ✓</button>`;
+    }
+    return `
+      <div class="misi-card ${m.diklaim ? "is-claimed" : m.bisaKlaim ? "is-ready" : ""}">
+        <div class="misi-card-main">
+          <div class="misi-card-title"><span class="misi-card-ico">${m.ikon}</span><span>${esc(m.judul)}</span></div>
+          <div class="misi-prog-row">
+            <div class="misi-bar-track"><div class="misi-bar-fill ${barCls}" style="width:${m.persen}%"></div></div>
+            <span class="misi-prog-txt">${formatMisiProgress(m)}</span>
+          </div>
+          <div class="misi-reward">Hadiah: <b class="misi-reward-val">${esc(formatMisiReward(m))}</b></div>
+        </div>
+        <div class="misi-card-act">${btnHtml}</div>
+      </div>`;
+  }
+
+  function openMisiOverlay(tab = activeMisiTab) {
+    activeMisiTab = tab === "mingguan" ? "mingguan" : "harian";
+    const data = E.getDaftarMisi(state);
+    const isHarian = activeMisiTab === "harian";
+
+    const clipboardSvg = `<svg class="misi-clip-svg" viewBox="0 0 64 72" aria-hidden="true">
+      <rect x="7" y="11" width="50" height="56" rx="7" fill="#a8703b" stroke="#3c200b" stroke-width="3"/>
+      <rect x="13" y="17" width="38" height="44" rx="3" fill="#fcf3dc" stroke="#6c451e" stroke-width="2"/>
+      <rect x="21" y="4" width="22" height="12" rx="4" fill="#d9c6a3" stroke="#3c200b" stroke-width="2.5"/>
+      <circle cx="32" cy="9" r="2.2" fill="#593514"/>
+      <path d="M19 29l3.5 3.5 6.5-6.5" fill="none" stroke="#4ba336" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      <line x1="31" y1="29" x2="45" y2="29" stroke="#9e8563" stroke-width="2.8" stroke-linecap="round"/>
+      <path d="M19 41l3.5 3.5 6.5-6.5" fill="none" stroke="#4ba336" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      <line x1="31" y1="41" x2="45" y2="41" stroke="#9e8563" stroke-width="2.8" stroke-linecap="round"/>
+      <circle cx="23" cy="52" r="2.2" fill="#a8906e"/>
+      <line x1="31" y1="52" x2="45" y2="52" stroke="#9e8563" stroke-width="2.8" stroke-linecap="round"/>
+    </svg>`;
+
+    const listHtml = isHarian
+      ? data.harian.map((m) => renderMisiCard(m, "harian")).join("")
+      : data.mingguan.map((m) => renderMisiCard(m, "mingguan")).join("");
+
+    const previewItems = data.mingguan.slice(0, 2);
+    const previewHtml = isHarian ? `
+      <div class="misi-divider"><span class="misi-divider-orn">❧ ✦ ☙</span></div>
+      <div class="misi-preview-head">
+        <span>📅 Pratinjau Misi Mingguan (Minggu ${data.minggu})</span>
+        <button type="button" class="misi-preview-link" id="btnMisiSeeWeekly">Lihat Semua →</button>
+      </div>
+      <div class="misi-preview-grid">
+        ${previewItems.map((m) => {
+          const barCls = m.selesai ? "is-done" : m.progres > 0 ? "is-prog" : "";
+          return `
+            <div class="misi-mini-card ${m.bisaKlaim ? "is-ready" : ""}" data-open-weekly="1" title="Klik untuk membuka tab Misi Mingguan">
+              <div class="misi-mini-title"><span>${m.ikon}</span> ${esc(m.judul)}</div>
+              <div class="misi-prog-row compact">
+                <div class="misi-bar-track"><div class="misi-bar-fill ${barCls}" style="width:${m.persen}%"></div></div>
+                <span class="misi-prog-txt">${formatMisiProgress(m, true)}</span>
+              </div>
+              <div class="misi-reward">Hadiah: <b class="misi-reward-val">${esc(formatMisiReward(m))}</b>${m.bisaKlaim ? ` <span class="misi-mini-claim">• Siap Klaim!</span>` : ""}</div>
+            </div>`;
+        }).join("")}
+      </div>` : `
+      <div class="misi-weekly-note">
+        ℹ️ Misi mingguan akan direset otomatis saat memasuki minggu berikutnya (setelah Hari ${data.hariResetMingguan}).
+      </div>`;
+
+    showOverlay(`
+      <div class="comic-card misi-modal">
+        <div class="misi-head">
+          <div class="misi-head-left">
+            ${clipboardSvg}
+            <h2 class="misi-title">MISI HARIAN &amp; MINGGUAN</h2>
+          </div>
+          <button type="button" class="misi-close-btn" id="btnCloseOverlay">✕ Tutup</button>
+        </div>
+        <div class="misi-body">
+          <div class="misi-tabs">
+            <button type="button" class="misi-tab ${isHarian ? "active" : ""}" id="tabMisiHarian">
+              Misi Harian (Reset: ${data.jamResetHarian})${data.siapKlaimHarian > 0 ? `<span class="misi-tab-badge">${data.siapKlaimHarian}</span>` : ""}
+            </button>
+            <button type="button" class="misi-tab ${!isHarian ? "active" : ""}" id="tabMisiMingguan">
+              Misi Mingguan (Reset: Hari ${data.hariResetMingguan})${data.siapKlaimMingguan > 0 ? `<span class="misi-tab-badge">${data.siapKlaimMingguan}</span>` : ""}
+            </button>
+          </div>
+          <div class="misi-list">
+            ${listHtml}
+          </div>
+          ${previewHtml}
+        </div>
+      </div>`, "misi");
+
+    $("btnCloseOverlay").onclick = closeOverlay;
+    $("tabMisiHarian").onclick = () => openMisiOverlay("harian");
+    $("tabMisiMingguan").onclick = () => openMisiOverlay("mingguan");
+    if ($("btnMisiSeeWeekly")) {
+      $("btnMisiSeeWeekly").onclick = () => openMisiOverlay("mingguan");
+    }
+    $("overlay").querySelectorAll("[data-open-weekly]").forEach((el) => {
+      el.onclick = () => openMisiOverlay("mingguan");
+    });
+    $("overlay").querySelectorAll("[data-misi-id]").forEach((btn) => {
+      btn.onclick = () => {
+        const res = E.klaimMisi(state, btn.dataset.misiTipe, btn.dataset.misiId);
+        showToast(res.pesan);
+        render();
+        openMisiOverlay(activeMisiTab);
+      };
+    });
+  }
+
+  // --- Toko Diamond, Top-Up Midtrans, Redeem & Tukar Diamond ---
+  let activeDiamondTab = "topup";
+  let lastRedeemMsg = null; // { ok: boolean, text: string }
+  let lastTopupMsg = null;  // { ok: boolean, text: string }
+  let diamondBuyBusy = false;
+
+  const DIAMOND_GEM_SVG = `<svg class="dm-gem-svg" viewBox="0 0 24 24" aria-hidden="true">
+    <polygon points="12,21 2,9 6,4 18,4 22,9" fill="#38bdf8" stroke="#0c4a6e" stroke-width="1.8" stroke-linejoin="round"/>
+    <polygon points="12,21 7,9 17,9" fill="#0ea5e9"/>
+    <polygon points="6,4 12,4 7,9 2,9" fill="#bae6fd"/>
+    <polygon points="12,4 18,4 22,9 17,9" fill="#7dd3fc"/>
+    <polygon points="12,4 7,9 17,9" fill="#e0f2fe"/>
+  </svg>`;
+
+  async function beliPaketDiamond(paketId) {
+    if (diamondBuyBusy) return;
+    const paket = (D.PAKET_DIAMOND || []).find((p) => p.paketId === paketId);
+    if (!paket) {
+      showToast("Paket Diamond tidak ditemukan.");
+      return;
+    }
+
+    const userId = DB?.isAuthenticated?.()
+      ? (DB.getUser()?.username || "pemain")
+      : `slot_${E.getActiveSlot()}_tamu`;
+
+    diamondBuyBusy = true;
+    lastTopupMsg = { ok: true, text: `⏳ Memproses transaksi ${paket.nama} (${E.formatRp(paket.harga)})...` };
+    if (activeOverlayKind === "diamond") openDiamondOverlay(activeDiamondTab);
+
+    let backendError = null;
+    try {
+      // Hanya kirim paketId & userId ke serverless endpoint (tanpa SERVER_KEY di frontend!)
+      if (window.location?.protocol === "file:") {
+        throw new Error("Mode lokal (file://) tidak menjalankan serverless endpoint /api/create-payment.");
+      }
+
+      const resp = await fetch("/api/create-payment", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ paketId, userId }),
+      });
+
+      const data = await resp.json().catch(() => ({}));
+      if (resp.ok && data?.ok && data?.token) {
+        if (window.snap && typeof window.snap.pay === "function") {
+          diamondBuyBusy = false;
+          window.snap.pay(data.token, {
+            onSuccess: () => {
+              const res = E.tambahDiamond(state, paket.total, `Top-Up ${paket.nama}`);
+              lastTopupMsg = { ok: true, text: `✅ Pembayaran berhasil! ${res.pesan}` };
+              showToast(res.pesan);
+              render();
+              if (activeOverlayKind === "diamond") openDiamondOverlay(activeDiamondTab);
+            },
+            onPending: () => {
+              lastTopupMsg = { ok: true, text: `⏳ Menunggu penyelesaian pembayaran (Order: ${data.orderId}).` };
+              showToast("Pembayaran menunggu konfirmasi.");
+              if (activeOverlayKind === "diamond") openDiamondOverlay(activeDiamondTab);
+            },
+            onError: () => {
+              lastTopupMsg = { ok: false, text: "❌ Pembayaran gagal atau dibatalkan oleh Midtrans." };
+              showToast("Pembayaran gagal.");
+              if (activeOverlayKind === "diamond") openDiamondOverlay(activeDiamondTab);
+            },
+            onClose: () => {
+              lastTopupMsg = { ok: false, text: "ℹ️ Jendela pembayaran ditutup sebelum selesai." };
+              if (activeOverlayKind === "diamond") openDiamondOverlay(activeDiamondTab);
+            },
+          });
+          return;
+        }
+
+        if (data.redirect_url) {
+          diamondBuyBusy = false;
+          window.open(data.redirect_url, "_blank", "noopener,noreferrer");
+          lastTopupMsg = {
+            ok: true,
+            text: `🔗 Token Midtrans dibuat (Order: ${data.orderId}). Halaman pembayaran dibuka di tab baru.`,
+          };
+          showToast("Halaman pembayaran Midtrans dibuka!");
+          if (activeOverlayKind === "diamond") openDiamondOverlay(activeDiamondTab);
+          return;
+        }
+
+        lastTopupMsg = {
+          ok: true,
+          text: `✅ Token Snap Midtrans siap (Order: ${data.orderId}). Pasang Snap.js di index.html untuk membuka popup pembayaran.`,
+        };
+        diamondBuyBusy = false;
+        if (activeOverlayKind === "diamond") openDiamondOverlay(activeDiamondTab);
+        return;
+      }
+
+      backendError = data?.error || `HTTP ${resp.status}`;
+    } catch (err) {
+      backendError = err?.message || "Endpoint tidak tersedia";
+    }
+
+    // Fallback simulasi jika /api/create-payment belum aktif / berjalan di mode lokal
+    diamondBuyBusy = false;
+    const bonusTxt = paket.bonus > 0 ? ` (${paket.diamond} + ${paket.bonus} Bonus)` : "";
+    const okSim = confirm(
+      `💎 MODE SIMULASI PEMBAYARAN\n\n` +
+      `Server pembayaran Midtrans (/api/create-payment) belum aktif:\n(${backendError})\n\n` +
+      `Simulasikan pembelian ${paket.nama}?\n` +
+      `• Isi: ${paket.total} Diamond${bonusTxt}\n` +
+      `• Harga: ${E.formatRp(paket.harga)}\n\n` +
+      `Klik OK untuk menambah +${paket.total} Diamond (simulasi lokal).`
+    );
+
+    if (okSim) {
+      const res = E.tambahDiamond(state, paket.total, `Simulasi Top-Up ${paket.nama}`);
+      lastTopupMsg = {
+        ok: true,
+        text: `🧪 Simulasi berhasil! +${paket.total} Diamond ditambahkan ke akunmu (saldo: ${state.diamond}).`,
+      };
+      showToast(res.pesan);
+      render();
+    } else {
+      lastTopupMsg = {
+        ok: false,
+        text: "Transaksi simulasi dibatalkan.",
+      };
+    }
+    if (activeOverlayKind === "diamond") openDiamondOverlay(activeDiamondTab);
+  }
+  window.beliPaketDiamond = beliPaketDiamond;
+
+  function openDiamondOverlay(tab = activeDiamondTab) {
+    E.ensureDiamond(state);
+    activeDiamondTab = tab === "tukar" ? "tukar" : "topup";
+    const isTopup = activeDiamondTab === "topup";
+    const adTarget = Math.max(1, Number(D.CONFIG.IKLAN_PER_DIAMOND) || 5);
+    const adCount = Math.min(adTarget, Math.max(0, state.iklanDiamondCount || 0));
+    const adPct = Math.round((adCount / adTarget) * 100);
+
+    const paketsHtml = (D.PAKET_DIAMOND || []).map((p) => `
+      <div class="dm-pkg-card ${p.badge ? "is-featured" : ""}">
+        ${p.badge ? `<span class="dm-pkg-badge">${esc(p.badge)}</span>` : ""}
+        <div class="dm-pkg-ico">${p.ikon}</div>
+        <div class="dm-pkg-name">${esc(p.nama)}</div>
+        <div class="dm-pkg-amount">
+          <b>${p.diamond}</b>${p.bonus > 0 ? `<span class="dm-pkg-bonus">+${p.bonus} Bonus</span>` : ""}
+          <span class="dm-pkg-unit">Diamond</span>
+        </div>
+        <div class="dm-pkg-desc">${esc(p.ket)}</div>
+        <button type="button" class="dm-btn-buy" data-paket-id="${esc(p.paketId)}" ${diamondBuyBusy ? "disabled" : ""}>
+          Beli • ${E.formatRp(p.harga)}
+        </button>
+      </div>`).join("");
+
+    const stokRusak = state.stok.filter((i) => i.kondisi < 100);
+    const exchangeHtml = (D.TUKAR_DIAMOND || []).map((it) => {
+      const cukup = state.diamond >= it.biaya;
+      const isRestorasi = it.id === "percepat_restorasi";
+      const isEnergi = it.id === "isi_energi";
+      const energiPenuh = isEnergi && state.energi >= E.energiMaks(state);
+      const noRestorasiItem = isRestorasi && stokRusak.length === 0;
+      const selectHtml = isRestorasi && stokRusak.length > 0
+        ? `<select class="dm-item-select" id="selDmRestorasi" aria-label="Pilih barang untuk restorasi instan">
+            ${stokRusak.map((s) => {
+              const nm = D.TEMPLATE_MAP[s.templateId]?.nama || "Barang";
+              return `<option value="${esc(s.uid)}">${esc(nm)} (${s.kondisi}%)</option>`;
+            }).join("")}
+          </select>`
+        : "";
+      const noteTxt = energiPenuh
+        ? `<div class="dm-ex-warn">Energi sudah penuh (${state.energi}/${E.energiMaks(state)}).</div>`
+        : noRestorasiItem
+        ? `<div class="dm-ex-warn">Belum ada barang di stok dengan kondisi &lt; 100%.</div>`
+        : "";
+
+      return `
+        <div class="dm-ex-card">
+          <div class="dm-ex-ico">${it.ikon}</div>
+          <div class="dm-ex-main">
+            <div class="dm-ex-title">${esc(it.nama)}</div>
+            <div class="dm-ex-desc">${esc(it.ket)}</div>
+            ${selectHtml}
+            ${noteTxt}
+          </div>
+          <div class="dm-ex-act">
+            <div class="dm-ex-cost">${DIAMOND_GEM_SVG}<span>${it.biaya}</span></div>
+            <button type="button" class="dm-btn-ex" data-tukar-id="${esc(it.id)}" ${!cukup || energiPenuh || noRestorasiItem ? "disabled" : ""}>
+              Tukar
+            </button>
+          </div>
+        </div>`;
+    }).join("");
+
+    const bodyHtml = isTopup
+      ? `
+        ${lastTopupMsg ? `<div class="dm-feedback ${lastTopupMsg.ok ? "ok" : "err"}" style="margin-bottom:10px">${esc(lastTopupMsg.text)}</div>` : ""}
+        <div class="dm-pkg-grid">${paketsHtml}</div>
+        <div class="dm-sec-divider"><span>📺 Diamond Gratis dari Iklan</span></div>
+        <div class="dm-ad-box">
+          <div class="dm-ad-main">
+            <div class="dm-ad-title">Tonton ${adTarget} Iklan = <b>+1 Diamond</b> ${DIAMOND_GEM_SVG}</div>
+            <div class="dm-ad-prog-row">
+              <div class="dm-ad-track"><div class="dm-ad-fill" style="width:${adPct}%"></div></div>
+              <span class="dm-ad-cnt">${adCount}/${adTarget} Iklan</span>
+            </div>
+            <div class="dm-ad-hint">Tonton iklan sponsor untuk mengisi progres. Saat mencapai ${adTarget}/${adTarget}, +1 Diamond langsung masuk otomatis!</div>
+          </div>
+          <button type="button" class="dm-btn-ad" id="btnWatchDiamondAd">
+            🎬 Tonton Iklan (+1/${adTarget})
+          </button>
+        </div>
+        <div class="dm-sec-divider"><span>🎁 Kode Redeem</span></div>
+        <div class="dm-redeem-box">
+          <form class="dm-redeem-row" id="dmRedeemForm">
+            <input type="text" class="dm-redeem-input" id="inpRedeemCode" placeholder="Masukkan kode redeem..." maxlength="32" autocomplete="off" />
+            <button type="submit" class="dm-btn-redeem" id="btnRedeemSubmit">Tukar</button>
+          </form>
+          ${lastRedeemMsg ? `<div class="dm-feedback ${lastRedeemMsg.ok ? "ok" : "err"}" id="dmRedeemMsg">${esc(lastRedeemMsg.text)}</div>` : ""}
+          <div class="dm-redeem-hint-row">
+            <span class="dm-redeem-hint">Belum punya kode redeem? Tanya langsung ke admin untuk mendapatkan kode terbaru.</span>
+            <button type="button" class="dm-btn-chat" id="btnOpenChatAdmin">💬 Chat Admin</button>
+          </div>
+        </div>`
+      : `
+        <div class="dm-ex-list">${exchangeHtml}</div>
+        <div class="dm-ex-foot">Saldo kamu saat ini: <b>${state.diamond.toLocaleString("id-ID")} Diamond</b>. Semua penukaran langsung aktif &amp; otomatis tersimpan.</div>`;
+
+    showOverlay(`
+      <div class="comic-card dm-modal">
+        <div class="dm-head">
+          <div class="dm-head-left">
+            <span class="dm-head-gem">${DIAMOND_GEM_SVG}</span>
+            <h2 class="dm-title">TOKO DIAMOND</h2>
+          </div>
+          <div class="dm-head-right">
+            <span class="dm-bal-pill">${DIAMOND_GEM_SVG}<b>${state.diamond.toLocaleString("id-ID")}</b></span>
+            <button type="button" class="misi-close-btn" id="btnCloseOverlay">✕ Tutup</button>
+          </div>
+        </div>
+        <div class="dm-body">
+          <div class="dm-tabs">
+            <button type="button" class="dm-tab ${isTopup ? "active" : ""}" id="tabDmTopup">
+              💎 Top-Up &amp; Redeem
+            </button>
+            <button type="button" class="dm-tab ${!isTopup ? "active" : ""}" id="tabDmTukar">
+              🔄 Tukar Diamond
+            </button>
+          </div>
+          ${bodyHtml}
+        </div>
+      </div>`, "diamond");
+
+    $("btnCloseOverlay").onclick = () => {
+      lastRedeemMsg = null;
+      lastTopupMsg = null;
+      closeOverlay();
+    };
+    $("tabDmTopup").onclick = () => openDiamondOverlay("topup");
+    $("tabDmTukar").onclick = () => openDiamondOverlay("tukar");
+
+    $("overlay").querySelectorAll("[data-paket-id]").forEach((btn) => {
+      btn.onclick = () => beliPaketDiamond(btn.dataset.paketId);
+    });
+
+    if ($("btnWatchDiamondAd")) {
+      $("btnWatchDiamondAd").onclick = () => {
+        window.Loak.Ads?.openDirectAd?.();
+        const res = E.tontonIklanDiamond(state);
+        showToast(res.pesan);
+        render();
+        openDiamondOverlay("topup");
+      };
+    }
+
+    if ($("dmRedeemForm")) {
+      $("dmRedeemForm").onsubmit = (e) => {
+        e.preventDefault();
+        const val = $("inpRedeemCode")?.value || "";
+        const res = E.redeemKode(state, val);
+        lastRedeemMsg = { ok: res.ok, text: res.pesan };
+        showToast(res.pesan);
+        render();
+        openDiamondOverlay("topup");
+      };
+    }
+
+    if ($("btnOpenChatAdmin")) {
+      $("btnOpenChatAdmin").onclick = () => openChatAdminOverlay({ fromDiamond: true });
+    }
+
+    $("overlay").querySelectorAll("[data-tukar-id]").forEach((btn) => {
+      btn.onclick = () => {
+        const id = btn.dataset.tukarId;
+        const targetUid = id === "percepat_restorasi" ? ($("selDmRestorasi")?.value || null) : null;
+        const res = E.tukarDiamond(state, id, targetUid);
+        showToast(res.pesan);
+        render();
+        if (res.ok && res.bukaPasar) {
+          closeOverlay();
+          openSumberOverlay("pasar_subuh");
+          return;
+        }
+        openDiamondOverlay("tukar");
+      };
+    });
+  }
+
+  // --- Modal Chat Admin (untuk tanya kode redeem, top-up, atau bantuan) ---
+  const ADMIN_CHAT_KEY = "loak_admin_chat_v1";
+
+  function loadAdminChat() {
+    try {
+      const raw = localStorage.getItem(ADMIN_CHAT_KEY);
+      const list = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(list) && list.length > 0) return list;
+    } catch (_) {}
+    return [
+      {
+        from: "admin",
+        text: "Halo Juragan! 👋 Ada yang bisa dibantu? Silakan tanya soal kode redeem terbaru, kendala top-up Diamond, atau saran untuk Pasar Loak Sidomulyo.",
+        ts: Date.now(),
+      },
+    ];
+  }
+
+  function saveAdminChat(msgs) {
+    try {
+      localStorage.setItem(ADMIN_CHAT_KEY, JSON.stringify(msgs.slice(-40)));
+    } catch (_) {}
+  }
+
+  function formatChatTime(ts) {
+    const d = new Date(ts || Date.now());
+    const hh = String(d.getHours()).padStart(2, "0");
+    const mm = String(d.getMinutes()).padStart(2, "0");
+    return `${hh}:${mm}`;
+  }
+
+  function buildAdminReply(text) {
+    const low = String(text || "").toLowerCase();
+    const waDigits = String(D.CONFIG.ADMIN_WA || "").replace(/\D/g, "");
+    const extraKontak = waDigits
+      ? " Kamu juga bisa lanjutkan lewat tombol WhatsApp Admin di bawah agar dibalas lebih cepat!"
+      : D.CONFIG.ADMIN_CHAT_URL
+      ? " Kamu juga bisa lanjutkan lewat tautan Kontak Admin di bawah."
+      : " Klik tombol Salin Pesan di bawah bila ingin mengirimkannya langsung ke admin.";
+
+    if (low.includes("redeem") || low.includes("kode") || low.includes("promo")) {
+      return `Terima kasih sudah bertanya! Kode redeem dibagikan langsung oleh admin saat event atau melalui balasan resmi.${extraKontak}`;
+    }
+    if (low.includes("top") || low.includes("bayar") || low.includes("diamond") || low.includes("midtrans")) {
+      return `Pesan kendala top-up Diamond kamu sudah dicatat. Sertakan nama akun/slot dan waktu transaksi saat menghubungi admin agar segera dicek.${extraKontak}`;
+    }
+    if (low.includes("bug") || low.includes("error") || low.includes("rusak") || low.includes("saran")) {
+      return `Terima kasih atas laporan/sarannya! Tim admin sangat menghargai masukanmu untuk pengembangan Pasar Loak Sidomulyo.${extraKontak}`;
+    }
+    return `Pesanmu sudah diterima dan tersimpan di riwayat chat ini.${extraKontak}`;
+  }
+
+  function openChatAdminOverlay({ fromDiamond = false } = {}) {
+    const adminName = D.CONFIG.ADMIN_NAME || "Admin Pasar Loak";
+    const waDigits = String(D.CONFIG.ADMIN_WA || "").replace(/\D/g, "");
+    const extUrl = String(D.CONFIG.ADMIN_CHAT_URL || "").trim();
+    const msgs = loadAdminChat();
+    const playerTag = DB?.isAuthenticated?.()
+      ? `@${DB.getUser()?.username}`
+      : `Slot ${E.getActiveSlot()} (Hari ${state.hari})`;
+
+    const lastUserMsg = [...msgs].reverse().find((m) => m.from === "user");
+    const draftWaText = lastUserMsg
+      ? `Halo ${adminName}, saya ${playerTag} dari Simulator Pasar Loak.\n${lastUserMsg.text}`
+      : `Halo ${adminName}, saya ${playerTag} dari Simulator Pasar Loak. Saya ingin bertanya tentang kode redeem terbaru.`;
+
+    const bubblesHtml = msgs.map((m) => `
+      <div class="chat-msg ${m.from === "user" ? "is-user" : "is-admin"}">
+        <div class="chat-bubble">
+          <div class="chat-text">${esc(m.text)}</div>
+          <div class="chat-meta">${m.from === "user" ? "Kamu" : esc(adminName)} • ${formatChatTime(m.ts)}</div>
+        </div>
+      </div>`).join("");
+
+    const waBtnHtml = waDigits
+      ? `<a class="chat-ext-btn is-wa" href="https://wa.me/${waDigits}?text=${encodeURIComponent(draftWaText)}" target="_blank" rel="noopener noreferrer">📱 Lanjut ke WhatsApp Admin</a>`
+      : extUrl
+      ? `<a class="chat-ext-btn is-link" href="${esc(extUrl)}" target="_blank" rel="noopener noreferrer">💬 Hubungi Admin</a>`
+      : `<button type="button" class="chat-ext-btn is-copy" id="btnCopyChatMsg">📋 Salin Pesan Terakhir</button>`;
+
+    showOverlay(`
+      <div class="comic-card chat-modal">
+        <div class="chat-head">
+          <div class="chat-head-left">
+            <span class="chat-avatar">🧑‍💼</span>
+            <div>
+              <h2 class="chat-title">${esc(adminName)}</h2>
+              <div class="chat-sub"><span class="chat-online-dot"></span> Siap membantu • ${esc(playerTag)}</div>
+            </div>
+          </div>
+          <div class="chat-head-right">
+            ${fromDiamond ? `<button type="button" class="chat-back-btn" id="btnChatBack">← Toko</button>` : ""}
+            <button type="button" class="misi-close-btn" id="btnCloseOverlay">✕ Tutup</button>
+          </div>
+        </div>
+        <div class="chat-body">
+          <div class="chat-quick-row">
+            <button type="button" class="chat-quick-btn" data-quick="Halo Admin, boleh minta info kode redeem terbaru?">🎁 Tanya Kode Redeem</button>
+            <button type="button" class="chat-quick-btn" data-quick="Halo Admin, saya mengalami kendala saat top-up Diamond.">💎 Kendala Top-Up</button>
+            <button type="button" class="chat-quick-btn" data-quick="Halo Admin, saya ingin lapor bug atau memberi saran.">🐞 Lapor Bug / Saran</button>
+          </div>
+          <div class="chat-thread" id="chatThread">${bubblesHtml}</div>
+          <form class="chat-input-row" id="chatAdminForm">
+            <input type="text" class="chat-input" id="inpChatMsg" placeholder="Tulis pesan untuk admin..." maxlength="300" autocomplete="off" />
+            <button type="submit" class="chat-send-btn">Kirim</button>
+          </form>
+          <div class="chat-foot-actions">
+            ${waBtnHtml}
+            <button type="button" class="chat-clear-btn" id="btnClearChat" title="Bersihkan riwayat chat">🗑️ Bersihkan</button>
+          </div>
+        </div>
+      </div>`, "chat-admin");
+
+    const thread = $("chatThread");
+    if (thread) thread.scrollTop = thread.scrollHeight;
+
+    const sendMsg = (raw) => {
+      const text = String(raw || "").trim();
+      if (!text) return;
+      const list = loadAdminChat();
+      list.push({ from: "user", text, ts: Date.now() });
+      list.push({ from: "admin", text: buildAdminReply(text), ts: Date.now() + 1 });
+      saveAdminChat(list);
+      openChatAdminOverlay({ fromDiamond });
+    };
+
+    $("btnCloseOverlay").onclick = closeOverlay;
+    if ($("btnChatBack")) $("btnChatBack").onclick = () => openDiamondOverlay("topup");
+
+    $("chatAdminForm").onsubmit = (e) => {
+      e.preventDefault();
+      sendMsg($("inpChatMsg")?.value);
+    };
+
+    $("overlay").querySelectorAll("[data-quick]").forEach((btn) => {
+      btn.onclick = () => {
+        const inp = $("inpChatMsg");
+        if (inp) {
+          inp.value = btn.dataset.quick;
+          inp.focus();
+        }
+      };
+    });
+
+    if ($("btnCopyChatMsg")) {
+      $("btnCopyChatMsg").onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(draftWaText);
+          showToast("📋 Pesan berhasil disalin! Silakan kirimkan ke admin.");
+        } catch (_) {
+          showToast("Gagal menyalin otomatis. Silakan salin pesan manual dari kolom chat.");
+        }
+      };
+    }
+
+    if ($("btnClearChat")) {
+      $("btnClearChat").onclick = () => {
+        try { localStorage.removeItem(ADMIN_CHAT_KEY); } catch (_) {}
+        openChatAdminOverlay({ fromDiamond });
+      };
+    }
+  }
+
+  if ($("btnMisi")) {
+    $("btnMisi").onclick = () => openMisiOverlay("harian");
+  }
+
   if ($("btnSponsorAd")) {
     $("btnSponsorAd").onclick = () => {
       window.Loak.Ads?.openDirectAd?.();
@@ -2669,7 +3435,7 @@
     openSlotsOverlay({ mode: "save", fromMenu: false });
   };
   $("btnTren").onclick = openTrenOverlay;
-  $("btnKatalog").onclick = openKatalogOverlay;
+  $("btnKatalog").onclick = () => openKatalogOverlay("katalog");
   $("btnReset").onclick = () => {
     const slotNum = E.getActiveSlot();
     if (confirm(`Ulangi permainan di Slot ${slotNum} dari Hari #1?`)) {
