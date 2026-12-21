@@ -11,11 +11,11 @@ window.Loak.DATA = (() => {
   const CONFIG = {
     SAVE_KEY: "simulator_pasar_loak_v2",
     SAVE_VERSION: 2,
-    UANG_AWAL: 250000,
+    UANG_AWAL: 400000,
     UTANG_AWAL: 10000000, // Target utama Season 1: Rp10 juta
     DIAMOND_AWAL: 10,     // Bonus pemula mata uang premium
     IKLAN_PER_DIAMOND: 5, // 5 iklan = +1 Diamond
-    ENERGI_AWAL: 8,
+    ENERGI_AWAL: 16,
     KAPASITAS_STOK_AWAL: 8,
     KAPASITAS_ETALASE_AWAL: 4,
     INTERVAL_CICILAN: 7, // Batas waktu 7 hari untuk mencicil
