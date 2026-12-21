@@ -1,6 +1,7 @@
 {
   "cleanUrls": false,
   "buildCommand": "node generate-version.js",
+  "outputDirectory": ".",
   "headers": [
     {
       "source": "/version.json",
