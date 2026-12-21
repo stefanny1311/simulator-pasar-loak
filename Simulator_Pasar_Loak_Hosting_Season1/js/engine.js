@@ -283,18 +283,47 @@ window.Loak.Engine = (() => {
     return { ok: true, diamond: state.diamond, pesan: `💎 +${n} Diamond ditambahkan! Saldo sekarang: ${state.diamond} Diamond.` };
   }
 
-  function redeemKode(state, rawKode) {
+  function redeemKode(state, rawKode, usernameOverride = null) {
     ensureDiamond(state);
     const kode = String(rawKode || "").trim().toUpperCase();
     if (!kode) return { ok: false, pesan: "Masukkan kode redeem terlebih dahulu." };
 
     const info = (D.KODE_REDEEM || {})[kode];
     if (!info) return { ok: false, pesan: `Kode "${kode}" tidak valid atau sudah kedaluwarsa.` };
+
+    // Validasi khusus akun tertentu (jika diset pada definisi kode)
+    if (info.onlyUser) {
+      const dbUser = usernameOverride !== null
+        ? usernameOverride
+        : (window.Loak?.DB?.isAuthenticated?.() ? window.Loak.DB.getUser()?.username : "");
+      const curUser = String(dbUser || "").trim().toLowerCase();
+      if (!curUser || curUser !== String(info.onlyUser).trim().toLowerCase()) {
+        return {
+          ok: false,
+          pesan: `Kode "${kode}" hanya berlaku untuk akun @${info.onlyUser}. Pastikan kamu sudah login ke akun tersebut.`,
+        };
+      }
+    }
+
+    // Validasi 1x pakai per save data
     if (state.kodeTerpakai.includes(kode)) {
       return { ok: false, pesan: `Kode "${kode}" sudah pernah digunakan pada save ini.` };
     }
 
+    // Validasi tambahan 1x pakai lintas slot pada browser yang sama (jika oneTimePerAccount)
+    const onceKey = info.oneTimePerAccount ? `loak_redeem_once_${kode}` : null;
+    if (onceKey) {
+      try {
+        if (localStorage.getItem(onceKey) === "1") {
+          return { ok: false, pesan: `Kode "${kode}" sudah pernah diklaim sebelumnya.` };
+        }
+      } catch (_) {}
+    }
+
     state.kodeTerpakai.push(kode);
+    if (onceKey) {
+      try { localStorage.setItem(onceKey, "1"); } catch (_) {}
+    }
     state.diamond += info.diamond;
     tambahLog(state, `🎁 Redeem kode ${kode}: +${info.diamond} Diamond.`);
     saveGame(state, activeSlot, { immediate: true });

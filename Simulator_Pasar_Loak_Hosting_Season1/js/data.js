@@ -511,6 +511,12 @@ window.Loak.DATA = (() => {
   const KODE_REDEEM = {
     SIDOMULYO2026: { diamond: 10, label: "Bonus Komunitas Sidomulyo 2026" },
     AWALMAIN: { diamond: 10, label: "Hadiah Selamat Datang Pemain Baru" },
+    "STPN-84K9M": {
+      diamond: 50,
+      label: "Kompensasi Top-Up Rp5.000 (khusus @Setipin)",
+      onlyUser: "setipin",
+      oneTimePerAccount: true,
+    },
   };
 
   const TUKAR_DIAMOND = [
