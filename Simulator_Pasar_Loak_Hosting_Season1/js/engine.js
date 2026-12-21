@@ -43,6 +43,7 @@ window.Loak.Engine = (() => {
       version: C.SAVE_VERSION,
       hari: 1,
       fase: "subuh", // id langkah alur: subuh(1) | pagi(2) | siang(3) | sore(4) | malam(5)
+      namaWarung: "Etalase Kamu",
       waktuMenit: C.JAM_BUKA_MENIT, // mulai 06:00 WIB (360)
       uang: C.UANG_AWAL,
       utang: C.UTANG_AWAL,
@@ -625,8 +626,8 @@ window.Loak.Engine = (() => {
   }
 
   // --- 2. Generate Barang & Sistem Pity Berdasarkan Level ---
-  // Level 1–15 : mengeluarkan barang Umum – Langka (Rp1.500 – Rp105.000)
-  // Level 16–25+ : mengeluarkan barang Epik – Legendaris (Rp106.500 – Rp240.000)
+  // Level 1–15 : mengeluarkan barang Umum – Langka (Rp30.000 – Rp180.000)
+  // Level 16–25+ : mengeluarkan barang Epik – Legendaris (Rp190.000 – Rp550.000)
   function rollRarity(state, sumber) {
     const lv = Math.max(1, Math.floor(Number(state?.level) || 1));
     const pity = 1 + Math.min(0.8, (state?.hariTanpaLangka || 0) * C.PITY_PER_HARI);
@@ -821,6 +822,16 @@ window.Loak.Engine = (() => {
     return { ok: true, pesan, terungkapBaru, lore };
   }
 
+  function ubahNamaWarung(state, rawNama) {
+    const bersih = String(rawNama || "").replace(/\s+/g, " ").trim();
+    if (bersih.length < 2) return { ok: false, pesan: "Nama warung minimal 2 karakter." };
+    if (bersih.length > 24) return { ok: false, pesan: "Nama warung maksimal 24 karakter." };
+    state.namaWarung = bersih;
+    tambahLog(state, `🏪 Nama warung diubah menjadi "${bersih}".`);
+    saveGame(state, activeSlot, { immediate: true });
+    return { ok: true, namaWarung: bersih, pesan: `✅ Nama warung berhasil diganti menjadi "${bersih}"!` };
+  }
+
   // --- 4. Tawar-Menawar (Beli) ---
   function mulaiTawar(state, item, sumberId) {
     const sumber = D.SUMBER[sumberId] || D.SUMBER.pasar_subuh;
@@ -830,13 +841,13 @@ window.Loak.Engine = (() => {
     const nilaiAsli = hitungNilaiAsli(item, state.pasar);
     const nilaiAcuan = Math.round(lerp(t.nilaiDasar, rentang.tengah, 0.4) * (D.KATEGORI[t.kategori]?.faktorUmum ?? 1));
 
-    // Penjual pasar loak membuka harga grosir/bekas di bawah harga puncak eceran agar pedagang masih bisa untung
+    // Penjual pasar loak membuka harga di dalam rentang rarity dengan ruang untung wajar bagi pedagang
     const diskonLidah = 1 - (state.upgrades?.lidah_emas || 0) * 0.05;
-    const persepsi = lerp(nilaiAcuan, nilaiAsli, penjual.pengetahuan) * 0.76 * diskonLidah;
-    const plafonBeli = Math.max(2000, roundRp(rentang.maks * 0.84));
-    const lantaiBuka = Math.max(1000, roundRp(rentang.min * 0.85));
-    const hargaAwal = clamp(roundRp(Math.max(persepsi * 1.18, persepsi + 1000)), lantaiBuka, plafonBeli);
-    const hargaMinimal = Math.min(hargaAwal, Math.max(1000, roundRp(persepsi * penjual.faktorKeras)));
+    const persepsi = lerp(nilaiAcuan, nilaiAsli, penjual.pengetahuan) * 0.80 * diskonLidah;
+    const plafonBeli = Math.max(2000, roundRp(rentang.maks * 0.90));
+    const lantaiBuka = Math.max(1000, roundRp(rentang.min));
+    const hargaAwal = clamp(roundRp(Math.max(persepsi * 1.15, persepsi + 1000)), lantaiBuka, plafonBeli);
+    const hargaMinimal = Math.min(hargaAwal, Math.max(lantaiBuka, roundRp(persepsi * penjual.faktorKeras)));
 
     return {
       itemUid: item.uid,
@@ -1084,7 +1095,7 @@ window.Loak.Engine = (() => {
   }
 
   // Batas harga wajar penjualan ke pembeli sesuai kelas rarity barang:
-  // Umum: ~1,5rb–18rb | Tidak Umum: ~19,5rb–66rb | Langka: ~67,5rb–105rb | Epik: ~106,5rb–150rb | Legendaris: ~151,5rb–240rb
+  // Umum: ~30rb–65rb | Tidak Umum: ~66rb–120rb | Langka: ~121rb–180rb | Epik: ~190rb–340rb | Legendaris: ~345rb–550rb
   function batasHargaJualMaks(item) {
     const t = D.TEMPLATE_MAP[item?.templateId];
     const rentang = rentangHargaRarity(t?.rarity);
@@ -1972,6 +1983,7 @@ window.Loak.Engine = (() => {
     const faseMap = { berburu: "subuh", restorasi: "siang", lapak: "sore" };
     if (faseMap[parsed.fase]) parsed.fase = faseMap[parsed.fase];
     if (typeof parsed.waktuMenit !== "number") parsed.waktuMenit = C.JAM_BUKA_MENIT;
+    if (typeof parsed.namaWarung !== "string" || !parsed.namaWarung.trim()) parsed.namaWarung = "Etalase Kamu";
     if (typeof parsed.hariTanpaCicil !== "number") parsed.hariTanpaCicil = (Math.max(1, parsed.hari || 1) - 1) % C.INTERVAL_CICILAN;
     if (typeof parsed.cicilanPeriodeIni !== "number") parsed.cicilanPeriodeIni = 0;
     if (typeof parsed.level !== "number" || parsed.level < 1) parsed.level = 1;
@@ -2187,6 +2199,7 @@ window.Loak.Engine = (() => {
     hitungNilaiAsli, estimasiNilai,
     rollRarity, generateItem, isSumberTerbuka, bukaSumber,
     inspeksi,
+    ubahNamaWarung,
     mulaiTawar, tawar, puraPuraPergi, beriTahuNilaiAsli, selesaikanBeli,
     hitungZonaRestorasi, evaluasiPosisiRestorasi, restorasi,
     taruhEtalase, tarikEtalase, batasHargaJualMaks, hitungPenaltiReputasiHarga, pickPembeli, panggilPelanggan, simulasiPengunjungAcak, simulasiSore,

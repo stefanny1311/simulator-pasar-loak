@@ -18,7 +18,7 @@
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-4626501946259699"
     crossorigin="anonymous"></script>
   <script defer src="/_vercel/insights/script.js"></script>
-  <link rel="stylesheet" href="style.css?v=51" />
+  <link rel="stylesheet" href="style.css?v=53" />
 </head>
 
 <body>
@@ -32,7 +32,7 @@
         </div>
       </div>
       <div class="top-right" id="topRight"></div>
-      <div class="top-btns">
+      <div class="top-btns" id="topBtns">
         <button class="icon-btn" id="btnMisi" title="Misi Harian & Mingguan">📋<span class="btn-badge hidden" id="misiBadge"></span></button>
         <button class="icon-btn" id="btnSponsorAd" title="Bonus Sponsor / Iklan (+2 Energi, 1×/hari)">🎁</button>
         <button class="icon-btn" id="btnHelp" title="Tutorial & Cara Main">❓</button>
@@ -40,6 +40,49 @@
         <button class="icon-btn" id="btnTren" title="Tren & Event Pasar">📈</button>
         <button class="icon-btn" id="btnKatalog" title="Katalog Koleksi & Pencapaian">📚<span class="btn-badge hidden" id="katalogBadge"></span></button>
         <button class="icon-btn" id="btnReset" title="Ulangi Permainan di Slot Aktif">🔄</button>
+      </div>
+      <!-- Dropdown Menu Khusus Layar HP -->
+      <div class="mobile-menu-wrap" id="mobileMenuWrap">
+        <button type="button" class="mobile-menu-toggle" id="btnMobileMenu" aria-expanded="false" aria-haspopup="true" aria-controls="mobileDropdown" title="Buka Menu">
+          <span class="mm-ico">☰</span>
+          <span class="mm-txt">Menu</span>
+          <span class="mm-caret">▾</span>
+          <span class="btn-badge hidden" id="mobileMenuBadge"></span>
+        </button>
+        <div class="mobile-dropdown hidden" id="mobileDropdown" role="menu">
+          <div class="mm-user-row" id="mobileMenuUser">💾 Auto-Save • Slot 1</div>
+          <button type="button" class="mm-item" data-proxy="btnMisi" role="menuitem">
+            <span class="mm-item-ico">📋</span>
+            <span class="mm-item-lbl">Misi Harian &amp; Mingguan</span>
+            <span class="mm-item-badge hidden" id="mmBadgeMisi"></span>
+          </button>
+          <button type="button" class="mm-item" data-proxy="btnKatalog" role="menuitem">
+            <span class="mm-item-ico">📚</span>
+            <span class="mm-item-lbl">Katalog &amp; Pencapaian</span>
+            <span class="mm-item-badge hidden" id="mmBadgeKatalog"></span>
+          </button>
+          <button type="button" class="mm-item" data-proxy="btnTren" role="menuitem">
+            <span class="mm-item-ico">📈</span>
+            <span class="mm-item-lbl">Tren &amp; Event Pasar</span>
+          </button>
+          <button type="button" class="mm-item" data-proxy="btnSponsorAd" role="menuitem">
+            <span class="mm-item-ico">🎁</span>
+            <span class="mm-item-lbl">Bonus Sponsor (+2 Energi)</span>
+          </button>
+          <button type="button" class="mm-item" data-proxy="btnSlots" role="menuitem">
+            <span class="mm-item-ico">💾</span>
+            <span class="mm-item-lbl">Simpan / Load Slot</span>
+          </button>
+          <button type="button" class="mm-item" data-proxy="btnHelp" role="menuitem">
+            <span class="mm-item-ico">❓</span>
+            <span class="mm-item-lbl">Tutorial &amp; Cara Main</span>
+          </button>
+          <div class="mm-sep"></div>
+          <button type="button" class="mm-item is-danger" data-proxy="btnReset" role="menuitem">
+            <span class="mm-item-ico">🔄</span>
+            <span class="mm-item-lbl">Ulangi Permainan</span>
+          </button>
+        </div>
       </div>
     </header>
 
@@ -77,13 +120,13 @@
   <div class="ach-toast-host" id="achToastHost" aria-live="polite"></div>
 
   <!-- Script: Data -> Art -> Engine -> DB -> World -> UI -->
-  <script src="js/data.js?v=51"></script>
-  <script src="js/art.js?v=51"></script>
-  <script src="js/engine.js?v=51"></script>
-  <script src="js/db.js?v=51"></script>
-  <script src="js/world.js?v=51"></script>
-  <script src="js/ui.js?v=51"></script>
-  <script src="js/ads.js?v=51"></script>
+  <script src="js/data.js?v=53"></script>
+  <script src="js/art.js?v=53"></script>
+  <script src="js/engine.js?v=53"></script>
+  <script src="js/db.js?v=53"></script>
+  <script src="js/world.js?v=53"></script>
+  <script src="js/ui.js?v=53"></script>
+  <script src="js/ads.js?v=53"></script>
 </body>
 
 </html>

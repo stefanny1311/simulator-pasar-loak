@@ -374,26 +374,55 @@
     const debtBtn = $("btnHudDebt");
     if (debtBtn) debtBtn.onclick = openDebtInfoOverlay;
 
+    const misiReady = E.getDaftarMisi ? (E.getDaftarMisi(state).totalSiapKlaim || 0) : 0;
     const misiBadge = $("misiBadge");
-    if (misiBadge && E.getDaftarMisi) {
-      const mInfo = E.getDaftarMisi(state);
-      if (mInfo.totalSiapKlaim > 0) {
-        misiBadge.textContent = mInfo.totalSiapKlaim;
+    if (misiBadge) {
+      if (misiReady > 0) {
+        misiBadge.textContent = misiReady;
         misiBadge.classList.remove("hidden");
       } else {
         misiBadge.classList.add("hidden");
       }
     }
 
+    const achReady = E.getDaftarAchievements ? (E.getDaftarAchievements(state).readyCount || 0) : 0;
     const katalogBadge = $("katalogBadge");
-    if (katalogBadge && E.getDaftarAchievements) {
-      const aInfo = E.getDaftarAchievements(state);
-      if (aInfo.readyCount > 0) {
-        katalogBadge.textContent = aInfo.readyCount;
+    if (katalogBadge) {
+      if (achReady > 0) {
+        katalogBadge.textContent = achReady;
         katalogBadge.classList.remove("hidden");
       } else {
         katalogBadge.classList.add("hidden");
       }
+    }
+
+    // Sinkronisasi badge & info user pada dropdown menu HP
+    const totalReady = misiReady + achReady;
+    const mmBadge = $("mobileMenuBadge");
+    if (mmBadge) {
+      if (totalReady > 0) {
+        mmBadge.textContent = totalReady;
+        mmBadge.classList.remove("hidden");
+      } else {
+        mmBadge.classList.add("hidden");
+      }
+    }
+    const mmMisi = $("mmBadgeMisi");
+    if (mmMisi) {
+      mmMisi.textContent = misiReady;
+      mmMisi.classList.toggle("hidden", misiReady <= 0);
+    }
+    const mmKat = $("mmBadgeKatalog");
+    if (mmKat) {
+      mmKat.textContent = achReady;
+      mmKat.classList.toggle("hidden", achReady <= 0);
+    }
+    const mmUser = $("mobileMenuUser");
+    if (mmUser) {
+      const slotNum = E.getActiveSlot();
+      mmUser.textContent = DB?.isAuthenticated?.()
+        ? `👤 @${DB.getUser().username} • Slot ${slotNum}`
+        : `💾 Auto-Save • Slot ${slotNum}`;
     }
   }
 
@@ -1732,6 +1761,65 @@
   }
 
   // --- 3. Etalase & Pembeli (Gaya Lemari Kayu Antik) ---
+  function openRenameWarungOverlay() {
+    const curNama = String(state.namaWarung || "").trim() || "Etalase Kamu";
+    showOverlay(`
+      <div class="comic-card card-md shop-modal" style="width:min(440px,94vw)">
+        <div class="shop-head">
+          <h2 class="shop-title">✏️ Ganti Nama Warung</h2>
+          <button class="shop-close-btn" id="btnRenameCancelTop">✕ Tutup</button>
+        </div>
+        <div class="shop-body">
+          <form id="renameWarungForm" style="display:flex;flex-direction:column;gap:10px">
+            <label for="inpNamaWarung" style="font-size:0.86rem;font-weight:800;color:#3b2410">
+              Nama Warung / Etalase Baru (2–24 karakter):
+            </label>
+            <input
+              type="text"
+              id="inpNamaWarung"
+              class="et-rename-input"
+              maxlength="24"
+              value="${esc(curNama)}"
+              placeholder="Contoh: Warung Antik Jaya"
+              autocomplete="off"
+              required
+            />
+            <div id="renameWarungMsg" class="dm-feedback err" style="display:none"></div>
+            <div style="font-size:0.75rem;color:#6e5235">
+              Nama ini akan tampil di papan warung pasar, peta mini, tombol interaksi, dan judul etalase.
+            </div>
+            <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:4px">
+              <button type="button" class="btn-sm" id="btnRenameCancel">Batal</button>
+              <button type="submit" class="btn-sm primary">💾 Simpan Nama</button>
+            </div>
+          </form>
+        </div>
+      </div>`, "etalase-rename");
+
+    const inp = $("inpNamaWarung");
+    if (inp) {
+      inp.focus();
+      inp.select();
+    }
+    const back = () => openEtalaseOverlay();
+    $("btnRenameCancelTop").onclick = back;
+    $("btnRenameCancel").onclick = back;
+    $("renameWarungForm").onsubmit = (e) => {
+      e.preventDefault();
+      const res = E.ubahNamaWarung(state, inp?.value || "");
+      if (!res.ok) {
+        const msg = $("renameWarungMsg");
+        if (msg) {
+          msg.textContent = res.pesan;
+          msg.style.display = "block";
+        }
+        return;
+      }
+      showToast(res.pesan);
+      openEtalaseOverlay();
+    };
+  }
+
   function openEtalaseOverlay() {
     const tutup = E.isTutupMalam(state);
     const kap = E.kapEtalase(state);
@@ -1825,7 +1913,10 @@
           <div class="et-title-group">
             <span class="et-shop-ico">🏪</span>
             <div>
-              <h2 class="et-title">ETALASE TOKO KAMU (${state.etalase.length} / ${kap})</h2>
+              <div class="et-title-row">
+                <h2 class="et-title">${esc((String(state.namaWarung || "").trim() || "Etalase Kamu").toUpperCase())} (${state.etalase.length} / ${kap})</h2>
+                <button type="button" class="et-rename-btn" id="btnRenameWarung" title="Ganti nama warung">✏️ Ubah Nama</button>
+              </div>
               <div class="et-subtitle">Pasar Loak Barang Antik Sidomulyo</div>
             </div>
             <span class="et-status ${isBuka ? "" : "closed"}"><span class="dot"></span> ${isBuka ? "BUKA" : "TUTUP"}</span>
@@ -1871,6 +1962,9 @@
       </div>`, "etalase");
 
     $("btnCloseOverlay").onclick = closeOverlay;
+    if ($("btnRenameWarung")) {
+      $("btnRenameWarung").onclick = () => openRenameWarungOverlay();
+    }
 
     const syncCallCooldownBtn = () => {
       const btn = $("btnBukaLapak");
@@ -3513,6 +3607,45 @@
       openTutorialOverlay(0);
     }
   };
+
+  // Dropdown Menu Navbar khusus HP
+  function closeMobileMenu() {
+    const dd = $("mobileDropdown");
+    const btn = $("btnMobileMenu");
+    if (dd) dd.classList.add("hidden");
+    if (btn) btn.setAttribute("aria-expanded", "false");
+  }
+  function toggleMobileMenu() {
+    const dd = $("mobileDropdown");
+    const btn = $("btnMobileMenu");
+    if (!dd || !btn) return;
+    const willOpen = dd.classList.contains("hidden");
+    dd.classList.toggle("hidden", !willOpen);
+    btn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+  }
+  if ($("btnMobileMenu")) {
+    $("btnMobileMenu").onclick = (e) => {
+      e.stopPropagation();
+      toggleMobileMenu();
+    };
+  }
+  if ($("mobileDropdown")) {
+    $("mobileDropdown").querySelectorAll("[data-proxy]").forEach((item) => {
+      item.onclick = () => {
+        const targetId = item.dataset.proxy;
+        closeMobileMenu();
+        const targetBtn = $(targetId);
+        if (targetBtn) targetBtn.click();
+      };
+    });
+  }
+  document.addEventListener("click", (e) => {
+    const wrap = $("mobileMenuWrap");
+    if (wrap && !wrap.contains(e.target)) closeMobileMenu();
+  });
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeMobileMenu();
+  });
 
   render();
 

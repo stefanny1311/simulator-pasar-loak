@@ -658,10 +658,11 @@ window.Loak.World = (() => {
         ctx.roundRect(sx - 76, signY + 7, 6, 26, 3);
         ctx.fill();
 
+        const labelTxt = s.id === "etalase" ? (String(state.namaWarung || "").trim() || s.label) : s.label;
         ctx.fillStyle = isLocked || isClosed ? "#5c5349" : "#2b1f14";
         ctx.font = "bold 12.5px Segoe UI, sans-serif";
         ctx.textAlign = "center";
-        ctx.fillText(`${s.icon} ${s.label}`, sx + 4, signY + 18);
+        ctx.fillText(`${s.icon} ${labelTxt}`, sx + 4, signY + 18, 140);
         ctx.fillStyle = isLocked ? "#92400e" : isClosed ? "#a6261b" : isSleepCall ? "#236943" : pendingOffers > 0 ? "#b45309" : "#6e5a44";
         ctx.font = isLocked || isClosed || isSleepCall || pendingOffers > 0 ? "bold 10px Segoe UI, sans-serif" : "10.5px Segoe UI, sans-serif";
         ctx.fillText(
@@ -679,7 +680,7 @@ window.Loak.World = (() => {
           ctx.fill();
           ctx.fillStyle = "#f9dc9c";
           ctx.font = "bold 11.5px Segoe UI, sans-serif";
-          ctx.fillText(`[E] Buka ${s.label}`, sx, signY - 17.5 + bounce);
+          ctx.fillText(`[E] Buka ${labelTxt}`, sx, signY - 17.5 + bounce, 140);
         }
       }
     }
@@ -893,11 +894,15 @@ window.Loak.World = (() => {
         if (d < bestDist) { bestDist = d; nearest = s; }
       }
 
+      const rawWarung = String(getState()?.namaWarung || "").trim();
+      const shortWarung = rawWarung && rawWarung !== "Etalase Kamu"
+        ? (rawWarung.length > 13 ? rawWarung.slice(0, 12) + "…" : rawWarung)
+        : "Lapakku";
       const shortLabels = {
         pasar_subuh: "Pasar Subuh",
         garage_sale: "Garage Sale",
         gudang_pailit: "Gudang",
-        etalase: "Lapakku",
+        etalase: shortWarung,
         bengkel: "Bengkel",
         pengepul: "Pengepul",
         kasir: "Evaluasi",

@@ -3723,7 +3723,8 @@ kbd {
     flex-wrap: wrap !important;
     padding: 7px 9px !important;
     gap: 6px !important;
-    overflow: hidden;
+    overflow: visible !important;
+    position: relative;
   }
   .top-left {
     flex: 1 1 auto;
@@ -3795,6 +3796,10 @@ kbd {
     border-radius: 7px;
     border-width: 1.6px;
   }
+
+  /* Sembunyikan deretan tombol kanan di HP — diganti Dropdown Menu (☰ Menu ▾) */
+  .topbar .top-btns { display: none !important; }
+  .mobile-menu-wrap { display: inline-flex !important; position: relative; flex-shrink: 0; }
 
   /* Kartu status 2x2 grid di HP — semua 4 kartu (Uang, Utang, Energi, Level) terlihat utuh tanpa terpotong! */
   .top-right {
@@ -4456,6 +4461,160 @@ kbd {
 @media (max-width: 420px) {
   .top-btns { gap: 2px; }
   .topbar .icon-btn { width: 22px; height: 22px; font-size: 0.7rem; }
+}
+
+/* =====================================================================
+   DROPDOWN MENU NAVBAR KHUSUS HP (GAYA KAYU ANTIK & PERKAMEN)
+   ===================================================================== */
+.mobile-menu-wrap {
+  display: none;
+  position: relative;
+  flex-shrink: 0;
+  z-index: 40;
+}
+.mobile-menu-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 2px solid #43240d;
+  background: linear-gradient(180deg, #ffe28c 0%, #e4ad42 62%, #c98f29 100%);
+  color: #361c07;
+  font-size: 0.78rem;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: inset 0 1.5px 0 rgba(255, 250, 224, 0.75), 0 2px 4px rgba(0, 0, 0, 0.28);
+  white-space: nowrap;
+}
+.mobile-menu-toggle:active { transform: translateY(1px); }
+.mobile-menu-toggle .mm-ico { font-size: 0.96rem; line-height: 1; }
+.mobile-menu-toggle .mm-caret { font-size: 0.7rem; opacity: 0.85; transition: transform 0.16s ease; }
+.mobile-menu-toggle[aria-expanded="true"] .mm-caret { transform: rotate(180deg); }
+
+.mobile-dropdown {
+  position: absolute;
+  top: calc(100% + 7px);
+  right: 0;
+  width: min(256px, calc(100vw - 16px));
+  padding: 7px;
+  border-radius: 12px;
+  border: 3px solid #593518;
+  background: linear-gradient(180deg, #fbf3df 0%, #efe0bb 100%);
+  box-shadow:
+    inset 0 0 0 1.5px #c8a26d,
+    0 14px 30px rgba(24, 12, 4, 0.48);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  z-index: 90;
+  animation: mmDropIn 0.14s ease-out;
+}
+.mobile-dropdown.hidden { display: none !important; }
+
+@keyframes mmDropIn {
+  from { opacity: 0; transform: translateY(-6px) scale(0.97); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.mm-user-row {
+  padding: 6px 10px;
+  margin-bottom: 2px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #8e582e 0%, #6b3d1d 100%);
+  border: 1.5px solid #3c1f0c;
+  color: #fff3d4;
+  font-size: 0.74rem;
+  font-weight: 800;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mm-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  border: 1.5px solid #c2a06f;
+  background: linear-gradient(180deg, #fffaf0 0%, #f4e6c7 100%);
+  color: #2f1b0a;
+  font-size: 0.84rem;
+  font-weight: 800;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+.mm-item:active {
+  background: #f2d9a9;
+  transform: scale(0.985);
+}
+.mm-item.is-danger {
+  background: linear-gradient(180deg, #feeee9 0%, #f8d4cc 100%);
+  border-color: #c2786a;
+  color: #8c2117;
+}
+.mm-item-ico { font-size: 1.05rem; width: 22px; text-align: center; flex-shrink: 0; }
+.mm-item-lbl { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mm-item-badge {
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #fff;
+  font-size: 0.68rem;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.mm-item-badge.hidden { display: none; }
+.mm-sep {
+  height: 1.5px;
+  margin: 2px 4px;
+  background: linear-gradient(90deg, transparent, #b38e5e, transparent);
+}
+
+/* Tombol & Input Ubah Nama Warung di Etalase */
+.et-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.et-rename-btn {
+  padding: 3px 9px;
+  border-radius: 7px;
+  border: 1.6px solid #43240d;
+  background: linear-gradient(180deg, #ffe28c 0%, #eab246 100%);
+  color: #361c07;
+  font-size: 0.72rem;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 1px 3px rgba(0, 0, 0, 0.25);
+  white-space: nowrap;
+}
+.et-rename-btn:hover { filter: brightness(1.07); transform: translateY(-1px); }
+.et-rename-input {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 2px solid #9c7952;
+  background: #fffdf7;
+  color: #2f1b0a;
+  font-size: 0.96rem;
+  font-weight: 800;
+}
+.et-rename-input:focus {
+  outline: none;
+  border-color: #0284c7;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
 }
 
 /* =====================================================================
